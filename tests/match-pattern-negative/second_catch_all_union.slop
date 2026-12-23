@@ -1,0 +1,19 @@
+;; A union match with no payload literal is a switch on the tag, and the same
+;; holds there, with the match used as a statement (#151).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn code ((t Tok))
+    (@intent "Two catch-all arms in a switch on a union tag")
+    (@spec ((Tok) -> Int))
+    (let ((mut out 0))
+      (match t
+        ((num n) (set! out n))
+        (else (set! out 3))
+        (else (set! out 4)))
+      out))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Tok num 0))))

@@ -113,6 +113,58 @@
                  ("a" 10))))
       (+ hit 0)))
 
+  ;; A union match with no payload literal, and a match on bare enum names,
+  ;; lower to a switch instead. There the catch-all is `default:` and a variant
+  ;; arm after it is an ordinary `case`, which builds and is still matched;
+  ;; only a second catch-all is an error. These pin that the arm keeps working.
+
+  (fn union-switch ((t Tok))
+    (@intent "A variant arm after the catch-all in a switch on a union tag")
+    (@spec ((Tok) -> Int))
+    (match t
+      (_ 3)
+      ((word w) 1)))
+
+  (fn union-switch-used ((t Tok))
+    (@intent "The same in a match whose value is used")
+    (@spec ((Tok) -> Int))
+    (let ((hit (match t
+                 ((num n) n)
+                 (else 3)
+                 ((word w) 1))))
+      (+ hit 0)))
+
+  (fn enum-switch ((p Paint))
+    (@intent "A variant arm after the catch-all in a switch on bare enum names")
+    (@spec ((Paint) -> Int))
+    (match p
+      (red 1)
+      (_ 3)
+      (blue 2)))
+
+  (fn enum-switch-used ((p Paint))
+    (@intent "The same in a match whose value is used")
+    (@spec ((Paint) -> Int))
+    (let ((hit (match p
+                 (else 3)
+                 (green 2))))
+      (+ hit 0)))
+
+  (fn check-switches ()
+    (@intent "Switch lowerings with an arm after the catch-all")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (when (!= (union-switch (union-new Tok word "a")) 1) (set! fails (+ fails 1)))
+      (when (!= (union-switch (union-new Tok num 9)) 3) (set! fails (+ fails 1)))
+      (when (!= (union-switch-used (union-new Tok num 9)) 9) (set! fails (+ fails 1)))
+      (when (!= (union-switch-used (union-new Tok word "a")) 1) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'red) 1) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'green) 3) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'blue) 2) (set! fails (+ fails 1)))
+      (when (!= (enum-switch-used 'green) 2) (set! fails (+ fails 1)))
+      (when (!= (enum-switch-used 'red) 3) (set! fails (+ fails 1)))
+      fails))
+
   (fn check-values ()
     (@intent "Matches in return position")
     (@spec (() -> Int))
@@ -158,4 +210,4 @@
   (fn main ()
     (@intent "Entry point; the exit code is the number of failed checks")
     (@spec (() -> Int))
-    (+ (check-values) (check-statements))))
+    (+ (check-values) (+ (check-statements) (check-switches)))))

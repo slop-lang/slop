@@ -1,0 +1,18 @@
+;; A match on bare enum names lowers to a switch, and a catch-all arm is its
+;; `default:`. A second one was a second `default:`, which only cc rejected:
+;; "multiple default labels in one switch" (#151).
+(module main
+  (type Paint (enum red green blue))
+
+  (fn code ((p Paint))
+    (@intent "Two catch-all arms in a switch on an enum")
+    (@spec ((Paint) -> Int))
+    (match p
+      (red 1)
+      (_ 3)
+      (_ 4)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (- (code 'red) 1)))

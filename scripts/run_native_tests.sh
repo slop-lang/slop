@@ -846,6 +846,21 @@ wildcard_after_wildcard|11:9
 arm_after_wildcard_mm|12:7
 ARM_ORDER_CASES
 
+# A union match with no payload literal, and a match on bare enum names, lower
+# to a switch, where a variant arm after the catch-all is an ordinary `case`
+# and builds (tests/test_match_catch_all_order.slop). A second catch-all was a
+# second `default:`, and cc said "multiple default labels in one switch", as a
+# statement and as a used value alike (#151).
+while IFS='|' read -r sc_name sc_expected <&3; do
+    run_negative_build_test "$MPN/$sc_name.slop" "match-arm-order-$sc_name" \
+        "$sc_name.slop:$sc_expected: error: a second catch-all arm (_ or else) can never match"
+done 3<<'SECOND_CATCH_ALL_CASES'
+second_catch_all_enum|13:7
+second_catch_all_union|13:9
+second_catch_all_enum_used|12:18
+second_catch_all_union_used|13:18
+SECOND_CATCH_ALL_CASES
+
 # map-len / set-len count the collection they name; the checker rejects the
 # other one, and a well-typed use checks clean.
 run_negative_check_test "$REPO_ROOT/tests/collection-len-negative/map_len_of_set.slop" "map-len-of-set" \

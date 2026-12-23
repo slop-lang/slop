@@ -644,7 +644,11 @@ a return) that meets a value no arm covers aborts with
 match. Where the match lowers to an if-chain (literal, quoted enum, `Option`
 and `Result` arms, and union arms with a literal in a payload) and is used as
 a statement or as a function's value, that arm is an error:
-`an arm after a catch-all (_ or else) can never match`.
+`an arm after a catch-all (_ or else) can never match`. A match on union
+variants with no literal in a payload lowers to a switch instead, which
+accepts a variant arm after the wildcard; there a second wildcard is the
+error, wherever the match is used:
+`a second catch-all arm (_ or else) can never match`.
 
 ## 4. Module System
 
