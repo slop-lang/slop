@@ -1154,6 +1154,20 @@ ref_param|ref_param.slop:8:15: error: unknown parameter mode 'ref' - write (name
 set_expr|set_expr.slop:11:24: error: cannot assign to parameter 'n' - it is read-only; declare it (mut n T) to modify a local copy, or pass a (Ptr T) to change the caller's value
 PM_CASES
 run_check_clean_test "$REPO_ROOT/tests/test_param_modes.slop" "param-modes"
+# A lambda's parameters follow the same rules (#189); the transpiler used to
+# read them as (name Type) whatever their length, so a mode reached cc as a
+# parameter's name. These are multi-module builds: the checker's diagnostics
+# are dropped there (#93), which leaves the transpiler's as the only report.
+LPMN="$REPO_ROOT/tests/lambda-param-modes-negative"
+run_negative_build_test "$LPMN/out_param.slop" "lambda-param-mode-out" \
+    "out_param.slop:10:24: error: 'out' parameter 'r' is not supported - use a (Ptr T) parameter and pass (addr x)" \
+    -I "$LPMN"
+run_negative_build_test "$LPMN/unknown_mode.slop" "lambda-param-mode-unknown" \
+    "unknown_mode.slop:10:24: error: unknown parameter mode 'ref' - write (name Type) or (mut name Type)" \
+    -I "$LPMN"
+run_negative_build_test "$LPMN/mut_list.slop" "lambda-param-mode-mut-list" \
+    "mut_list.slop:11:26: error: 'mut' is not allowed on parameter 'xs' - a copy of a List, Map or Set shares the caller's storage; use (Ptr (List T)) to change the caller's list" \
+    -I "$LPMN"
 # A Map or Set alias is the type it names: an inferred (Map String Int) passes
 # where Ids is expected (#197). The build ignores that checker error, so only
 # the check catches it.

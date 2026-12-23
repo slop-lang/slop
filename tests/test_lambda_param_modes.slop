@@ -1,0 +1,100 @@
+;; A mode on a lambda parameter (#189). (fn ((mut n Int)) ...) is a lambda
+;; taking n, a local copy it may change, as a named function's (mut n Int)
+;; is. The lambda's parameters were read as (name Type) whatever their
+;; length, so this one declared a parameter named mut of type n.
+
+(module main
+  (type Pt (record (x Int) (y Int)))
+  (type Node (record (v Int) (next (Ptr Node))))
+
+  (fn apply-fn ((f (Fn (Int) Int)) (x Int))
+    (@intent "Call a function value")
+    (@spec (((Fn (Int) Int) Int) -> Int))
+    (f x))
+
+  (fn mut-int ()
+    (@intent "A mut parameter is a copy: the lambda changes it, the caller's value stays")
+    (@spec (() -> Int))
+    (let ((x 1)
+          (f (fn ((mut n Int)) (@spec ((Int) -> Int)) (set! n (+ n 1)) n))
+          (got (f x)))
+      (+ (* got 10) x)))
+
+  (fn in-int ()
+    (@intent "in is the default, written out")
+    (@spec (() -> Int))
+    (let ((f (fn ((in n Int)) (@spec ((Int) -> Int)) (* n 2))))
+      (f 21)))
+
+  (fn mixed ()
+    (@intent "Unmarked, mut and in parameters side by side")
+    (@spec (() -> Int))
+    (let ((f (fn ((a Int) (mut b Int) (in c Int))
+               (@spec ((Int Int Int) -> Int))
+               (set! b (* b 10))
+               (+ a (+ b c)))))
+      (f 1 2 3)))
+
+  (fn shadows-outer ()
+    (@intent "The parameter, not the enclosing n, is what the body names")
+    (@spec (() -> Int))
+    (let ((n 100)
+          (f (fn ((mut n Int)) (@spec ((Int) -> Int)) (set! n (+ n 1)) n))
+          (got (f 1)))
+      (+ got n)))
+
+  (fn capturing ((k Int))
+    (@intent "A closure with a mut parameter")
+    (@spec ((Int) -> Int))
+    (with-arena 1024
+      (let ((f (fn ((mut n Int)) (@spec ((Int) -> Int)) (set! n (+ n k)) n)))
+        (f 1))))
+
+  (fn passed ()
+    (@intent "Written where a function value is expected")
+    (@spec (() -> Int))
+    (apply-fn (fn ((mut n Int)) (@spec ((Int) -> Int)) (set! n (* n n)) n) 7))
+
+  (fn mut-record ()
+    (@intent "A mut record parameter: its fields change in the copy only")
+    (@spec (() -> Int))
+    (let ((p (Pt 1 2))
+          (f (fn ((mut q Pt)) (@spec ((Pt) -> Int)) (set! q x 9) (+ (. q x) (. q y))))
+          (got (f p)))
+      (+ (* got 10) (. p x))))
+
+  (fn mut-pointer ((head (Ptr Node)))
+    (@intent "A mut pointer parameter walks a chain")
+    (@spec (((Ptr Node)) -> Int))
+    (let ((f (fn ((mut p (Ptr Node)))
+               (@spec (((Ptr Node)) -> Int))
+               (set! p (. p next))
+               (. p v)))
+          (got (f head)))
+      (+ (* got 10) (. head v))))
+
+  (fn check ((name String) (ok Bool))
+    (@intent "Report one case; 1 when it failed")
+    (@spec ((String Bool) -> Int))
+    (if ok
+      0
+      (do (println name) 1)))
+
+  (fn main ()
+    (@intent "Exit with the number of lambdas that read their parameters wrongly")
+    (@spec (() -> Int))
+    (with-arena 65536
+      (let ((c (cast (Ptr Node) (arena-alloc arena (sizeof Node))))
+            (b (cast (Ptr Node) (arena-alloc arena (sizeof Node)))))
+        (set! c v 3)
+        (set! c next nil)
+        (set! b v 2)
+        (set! b next c)
+        (+ (check "mut Int is a local copy" (== (mut-int) 21))
+        (+ (check "in Int" (== (in-int) 42))
+        (+ (check "mixed modes" (== (mixed) 24))
+        (+ (check "a parameter shadows an enclosing binding" (== (shadows-outer) 102))
+        (+ (check "a closure with a mut parameter" (== (capturing 4) 5))
+        (+ (check "a lambda argument with a mut parameter" (== (passed) 49))
+        (+ (check "mut record: the copy changes, the caller's does not" (== (mut-record) 111))
+           (check "a mut Ptr walks a chain" (== (mut-pointer b) 32)))))))))))))

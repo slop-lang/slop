@@ -1,0 +1,11 @@
+;; Imported by each case here, so the build is a multi-module one: those drop
+;; the checker's diagnostics (#93), which leaves the transpiler to report a
+;; lambda parameter's mode (#189).
+
+(module helper
+  (export one)
+
+  (fn one ()
+    (@intent "Something to import")
+    (@spec (() -> Int))
+    1))

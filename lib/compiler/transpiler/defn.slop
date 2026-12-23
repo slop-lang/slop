@@ -19,7 +19,7 @@
     is-type-form is-function-form get-return-type get-slop-return-type get-result-type-name build-param-str get-type-name-str
     is-generic-type-alias)
 
-  (import types (SExpr SExprList SExprSymbol SExprString SExprNumber RangeBounds param-mode-error-message))
+  (import types (SExpr SExprList SExprSymbol SExprString SExprNumber RangeBounds))
   (import context (TranspileContext ctx-set-pos ctx-emit ctx-emit ctx-indent ctx-dedent
                    ctx-register-type ctx-register-func ctx-register-field-type ctx-current-module-name
                    ctx-str ctx-str3 ctx-str4 ctx-str5
@@ -38,7 +38,9 @@
                    ctx-type-id))
   (import ctype (to-c-type to-c-name is-builtin-c-type is-int-type is-non-integer-range-base param-slop-type-string))
   (import stmt (transpile-stmt))
-  (import expr (transpile-expr resolve-type-alias escape-c-string))
+  (import expr (transpile-expr resolve-type-alias escape-c-string
+              ;; a lambda's parameters follow the same rules (#189)
+              is-param-mode param-mode-word check-param-mode))
   (import strlib (starts-with ends-with substring replace string-build))
   (import parser (pretty-print))
 
@@ -1589,50 +1591,6 @@
                       (else "/* param name must be symbol */")))
                   ((none) "/* missing param name */"))))))
         (else "/* param must be a list */"))))
-
-  (fn is-param-mode ((items (List (Ptr SExpr))))
-    (@intent "Check whether a parameter form is (mode name Type)")
-    (@spec (((List (Ptr SExpr))) -> Bool))
-    ;; Any three-element form: bind-single-param reports a mode word that is
-    ;; not in or mut, rather than reading it as the parameter's name
-    (>= (list-len items) 3))
-
-  (fn param-mode-word ((items (List (Ptr SExpr))))
-    (@intent "The mode word of a (mode name Type) parameter form")
-    (@spec (((List (Ptr SExpr))) -> String))
-    (match (list-get items 0)
-      ((some first)
-        (match (deref first)
-          ((sym sym) (. sym name))
-          (else "")))
-      ((none) "")))
-
-  (fn check-param-mode ((ctx (Ptr TranspileContext)) (mode String) (name String)
-                        (slop-type String) (at (Ptr SExpr)))
-    (@intent "Report a parameter mode that is not allowed")
-    (@spec (((Ptr TranspileContext) String String String (Ptr SExpr)) -> Unit))
-    (@pre {ctx != nil})
-    ;; in is the default; mut is a local copy, which for a List, Map or Set
-    ;; would share the caller's storage; anything else is not a mode. The
-    ;; checker reports the same, but a build drops its diagnostics (#93).
-    (when (not (or (string-eq mode "in")
-                   (and (string-eq mode "mut") (not (is-container-slop-type ctx slop-type)))))
-      (ctx-add-error-at ctx (param-mode-error-message (. (deref ctx) arena) mode name)
-        (ctx-sexpr-line at) (ctx-sexpr-col at))))
-
-  (fn is-container-slop-type ((ctx (Ptr TranspileContext)) (slop-type String))
-    (@intent "Whether a SLOP type, through its aliases, is a List, Map or Set")
-    (@spec (((Ptr TranspileContext) String) -> Bool))
-    (@pre {ctx != nil})
-    (let ((mut t slop-type)
-          (mut steps 0))
-      (while (and (< steps 8) (not (starts-with t "(")))
-        (let ((resolved (resolve-type-alias ctx t)))
-          (if (string-eq resolved t)
-            (set! steps 8)
-            (set! t resolved)))
-        (set! steps (+ steps 1)))
-      (or (starts-with t "(List ") (starts-with t "(Map ") (starts-with t "(Set "))))
 
   (fn is-fn-type ((type-expr (Ptr SExpr)))
     (@intent "Check if type expression is a function type (Fn ...)")

@@ -1,0 +1,11 @@
+;; An out parameter on a lambda (#189): reported like a named function's,
+;; where it used to be read as a parameter named out and reach cc.
+
+(module main
+  (import helper (one))
+
+  (fn main ()
+    (@intent "Must fail")
+    (@spec (() -> Int))
+    (let ((f (fn ((out r Int)) (@spec ((Int) -> Int)) r)))
+      (f (one)))))

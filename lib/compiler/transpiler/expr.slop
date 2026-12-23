@@ -34,11 +34,13 @@
     ;; Pointer detection
     is-pointer-expr
     ;; set! helpers
-    set-is-self-assign check-set-target-c set-field-c get-some-value is-none-form)
+    set-is-self-assign check-set-target-c set-field-c get-some-value is-none-form
+    ;; Parameter modes, shared with defn
+    is-param-mode param-mode-word check-param-mode)
 
   (import types (SExpr SExprList SExprSymbol SExprString SExprNumber
                  ResolvedType ResolvedTypeKind resolved-type-is-pointer resolved-type-to-slop-string
-                 BindingOrigin MutationKind mutation-error-message
+                 BindingOrigin MutationKind mutation-error-message param-mode-error-message
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message))
   (import context (TranspileContext ctx-unique-arena-local ctx-register-value-key-type ctx-take-open-arenas ctx-restore-open-arenas ctx-push-open-arena ctx-pop-open-arena ctx-enter-loop ctx-exit-loop ctx-enter-switch ctx-exit-switch ctx-loop-exit ctx-exit-code ctx-set-capture-retval ctx-is-capture-retval ctx-is-post-exit ctx-post-exit-used ctx-set-post-exit ctx-restore-post-exit ctx-set-pos ctx-type-name-exists ctx-lookup-var ctx-lookup-func ctx-lookup-type ctx-lookup-enum-variant ctx-resolve-callable-variant ctx-resolve-enum-variant-for ctx-resolve-enum-variant-expecting ctx-enum-variant-known
@@ -8289,7 +8291,7 @@
               ((lst param-lst)
                 (let ((param-items (. param-lst items)))
                   (when (>= (list-len param-items) 1)
-                    (match (list-get param-items 0)
+                    (match (list-get param-items (param-name-index param-items))
                       ((some name-expr)
                         (match (deref name-expr)
                           ((sym name-sym)
@@ -8613,6 +8615,63 @@
         (set! i (+ i 1)))
       (ctx-str ctx result " }")))
 
+  ;; ============================================================
+  ;; Parameter modes
+  ;;
+  ;; (mode name Type) or (name Type), for a named function's parameters (defn)
+  ;; and a lambda's. A lambda's were read as (name Type) whatever their
+  ;; length, so (fn ((mut n Int)) ...) declared a parameter mut of type n (#189).
+  ;; ============================================================
+
+  (fn is-param-mode ((items (List (Ptr SExpr))))
+    (@intent "Check whether a parameter form is (mode name Type)")
+    (@spec (((List (Ptr SExpr))) -> Bool))
+    ;; Any three-element form: check-param-mode reports a mode word that is
+    ;; not in or mut, rather than reading it as the parameter's name
+    (>= (list-len items) 3))
+
+  (fn param-mode-word ((items (List (Ptr SExpr))))
+    (@intent "The mode word of a (mode name Type) parameter form")
+    (@spec (((List (Ptr SExpr))) -> String))
+    (match (list-get items 0)
+      ((some first)
+        (match (deref first)
+          ((sym sym) (. sym name))
+          (else "")))
+      ((none) "")))
+
+  (fn param-name-index ((items (List (Ptr SExpr))))
+    (@intent "Where a parameter form has its name: 1 in (mode name Type), 0 in (name Type); its type follows")
+    (@spec (((List (Ptr SExpr))) -> Int))
+    (if (is-param-mode items) 1 0))
+
+  (fn check-param-mode ((ctx (Ptr TranspileContext)) (mode String) (name String)
+                        (slop-type String) (at (Ptr SExpr)))
+    (@intent "Report a parameter mode that is not allowed")
+    (@spec (((Ptr TranspileContext) String String String (Ptr SExpr)) -> Unit))
+    (@pre {ctx != nil})
+    ;; in is the default; mut is a local copy, which for a List, Map or Set
+    ;; would share the caller's storage; anything else is not a mode. The
+    ;; checker reports the same, but a build drops its diagnostics (#93).
+    (when (not (or (string-eq mode "in")
+                   (and (string-eq mode "mut") (not (is-container-slop-type ctx slop-type)))))
+      (ctx-add-error-at ctx (param-mode-error-message (. (deref ctx) arena) mode name)
+        (ctx-sexpr-line at) (ctx-sexpr-col at))))
+
+  (fn is-container-slop-type ((ctx (Ptr TranspileContext)) (slop-type String))
+    (@intent "Whether a SLOP type, through its aliases, is a List, Map or Set")
+    (@spec (((Ptr TranspileContext) String) -> Bool))
+    (@pre {ctx != nil})
+    (let ((mut t slop-type)
+          (mut steps 0))
+      (while (and (< steps 8) (not (starts-with t "(")))
+        (let ((resolved (resolve-type-alias ctx t)))
+          (if (string-eq resolved t)
+            (set! steps 8)
+            (set! t resolved)))
+        (set! steps (+ steps 1)))
+      (or (starts-with t "(List ") (starts-with t "(Map ") (starts-with t "(Set "))))
+
   (fn build-lambda-params ((ctx (Ptr TranspileContext)) (params (List (Ptr SExpr))))
     (@intent "Build C parameter string from lambda params list")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
@@ -8630,11 +8689,11 @@
                   ((lst param-lst)
                     (let ((param-items (. param-lst items)))
                       (when (>= (list-len param-items) 2)
-                        (match (list-get param-items 0)
+                        (match (list-get param-items (param-name-index param-items))
                           ((some name-expr)
                             (match (deref name-expr)
                               ((sym name-sym)
-                                (match (list-get param-items 1)
+                                (match (list-get param-items (+ (param-name-index param-items) 1))
                                   ((some type-expr)
                                     (let ((param-name (to-c-name arena (. name-sym name)))
                                           (param-type (to-c-type-prefixed ctx type-expr)))
@@ -8663,17 +8722,21 @@
               ((lst param-lst)
                 (let ((param-items (. param-lst items)))
                   (when (>= (list-len param-items) 2)
-                    (match (list-get param-items 0)
+                    (match (list-get param-items (param-name-index param-items))
                       ((some name-expr)
                         (match (deref name-expr)
                           ((sym name-sym)
-                            (match (list-get param-items 1)
+                            (match (list-get param-items (+ (param-name-index param-items) 1))
                               ((some type-expr)
                                 (let ((param-name (. name-sym name))
                                       (c-name (to-c-name arena param-name))
                                       (c-type (to-c-type-prefixed ctx type-expr))
-                                      (is-ptr (is-pointer-type-sexpr type-expr)))
-                                  (ctx-bind-var ctx (VarEntry param-name c-name c-type "" is-ptr false false "" "" 'origin-param))))
+                                      (is-ptr (is-pointer-type-sexpr type-expr))
+                                      ;; An unmarked or in parameter is read-only; a
+                                      ;; mut one is a local copy, as a function's is
+                                      (mode (if (is-param-mode param-items) (param-mode-word param-items) "in")))
+                                  (check-param-mode ctx mode param-name (sexpr-to-type-string arena type-expr) name-expr)
+                                  (ctx-bind-var ctx (VarEntry param-name c-name c-type "" is-ptr (string-eq mode "mut") false "" "" 'origin-param))))
                               ((none) (do))))
                           (else (do))))
                       ((none) (do))))))
