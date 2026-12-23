@@ -41,7 +41,7 @@
     ;; Union variant tracking (for hash/eq generation)
     UnionVariantEntry ctx-register-union-variant ctx-get-union-variants
     ;; Result type tracking
-    ResultType ctx-register-result-type ctx-has-result-type ctx-get-result-types
+    ResultType ctx-register-result-type ctx-has-result-type ctx-get-result-types ctx-result-slot-c-type
     ;; Current function result type (for ok/error expressions)
     ctx-set-current-result-type ctx-get-current-result-type ctx-clear-current-result-type
     ;; Current function return type (for typed none in returns)
@@ -1887,6 +1887,25 @@
           ((none) (do)))
         (set! i (+ i 1)))
       found))
+
+  (fn ctx-result-slot-c-type ((ctx (Ptr TranspileContext)) (c-name String) (is-ok Bool))
+    (@intent "The C type of a registered Result's ok or error slot, empty when no Result of that name is registered")
+    (@spec (((Ptr TranspileContext) String Bool) -> String))
+    (@pre {ctx != nil})
+    ;; A Unit slot is registered as void; emit-single-result-type-header is
+    ;; what stores it as a uint8_t.
+    (let ((types (. (deref ctx) result-types))
+          (len (list-len types))
+          (mut i 0)
+          (mut slot ""))
+      (while (and (< i len) (string-eq slot ""))
+        (match (list-get types i)
+          ((some entry)
+            (when (string-eq (. entry c-name) c-name)
+              (set! slot (if is-ok (. entry ok-type) (. entry err-type)))))
+          ((none) (do)))
+        (set! i (+ i 1)))
+      slot))
 
   (fn ctx-get-result-types ((ctx (Ptr TranspileContext)))
     (@intent "Get all registered Result types")

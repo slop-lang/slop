@@ -1,0 +1,19 @@
+;; The error side of ok_do_int.slop: (error (do)) where the error type is an
+;; enum built the enum's first variant (#301).
+
+(module main
+  (type E (enum bad worse))
+
+  (fn f ((n Int))
+    (@intent "error of an empty do where an enum is declared")
+    (@spec ((Int) -> (Result Int E)))
+    (if (> n 0)
+      (ok n)
+      (error (do))))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (match (f 0)
+      ((ok v) v)
+      ((error _) 1))))

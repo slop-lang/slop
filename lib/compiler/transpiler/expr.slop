@@ -44,7 +44,7 @@
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message))
   (import context (TranspileContext ctx-unique-arena-local ctx-register-value-key-type ctx-take-open-arenas ctx-restore-open-arenas ctx-push-open-arena ctx-pop-open-arena ctx-enter-loop ctx-exit-loop ctx-enter-switch ctx-exit-switch ctx-loop-exit ctx-exit-code ctx-set-capture-retval ctx-is-capture-retval ctx-is-post-exit ctx-post-exit-used ctx-set-post-exit ctx-restore-post-exit ctx-set-pos ctx-type-name-exists ctx-lookup-var ctx-lookup-func ctx-lookup-type ctx-lookup-enum-variant ctx-resolve-callable-variant ctx-resolve-enum-variant-for ctx-resolve-enum-variant-expecting ctx-enum-variant-known
-                   ctx-get-current-result-type ctx-set-current-result-type ctx-clear-current-result-type ctx-get-current-return-type ctx-prefixing-enabled ctx-prefix-type ctx-get-module ctx-module-c-prefix ctx-get-module-packages ctx-type-id
+                   ctx-get-current-result-type ctx-result-slot-c-type ctx-set-current-result-type ctx-clear-current-result-type ctx-get-current-return-type ctx-prefixing-enabled ctx-prefix-type ctx-get-module ctx-module-c-prefix ctx-get-module-packages ctx-type-id
                    ctx-str ctx-str3 ctx-str4 ctx-str5 VarEntry FuncEntry FuncParamType TypeEntry
                    to-c-type-prefixed ctx-push-scope ctx-pop-scope ctx-bind-var
                    ctx-lookup-field-type-by-index ctx-lookup-field-type ctx-lookup-field-slop-type ctx-lookup-field-type-for-slop ctx-lookup-field-slop-type-for-slop ctx-register-option-type
@@ -1198,18 +1198,65 @@
                ((none) false))))
       (else false)))
 
-  (fn transpile-result-payload ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)))
-    (@intent "Transpile the value an ok or error wraps; an empty (do) is the unit value")
-    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+  (fn result-slot-name ((ctx (Ptr TranspileContext)) (is-ok Bool) (slot-c String))
+    (@intent "Name a Result slot for a diagnostic: the SLOP type the function declares for it, else its C type")
+    (@spec (((Ptr TranspileContext) Bool String) -> String))
+    (@pre {ctx != nil})
+    ;; The Result being built is usually the function's return type, whose
+    ;; SLOP text is at hand. It is not always -- a map-put of an (ok ...) builds
+    ;; the map's value type -- so the declared type is used only when it lowers
+    ;; to the slot that was found.
+    (let ((arena (. (deref ctx) arena))
+          (declared (resolve-type-alias ctx (ctx-get-current-return-slop-type ctx))))
+      (if (not (starts-with declared "(Result "))
+        slot-c
+        (let ((parsed (parse-type-string arena declared)))
+          (if (== parsed nil)
+            slot-c
+            (match (deref parsed)
+              ((lst lst)
+                (match (list-get (. lst items) (if is-ok 1 2))
+                  ((some slot-type)
+                    (if (string-eq (to-c-type-prefixed ctx slot-type) slot-c)
+                      (sexpr-to-type-string arena slot-type)
+                      slot-c))
+                  ((none) slot-c)))
+              (else slot-c)))))))
+
+  (fn transpile-result-payload ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)) (is-ok Bool))
+    (@intent "Transpile the value an ok or error wraps; an empty (do) is the unit value where the slot is Unit")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr) Bool) -> String))
     (@pre {ctx != nil})
     (@pre {val-expr != nil})
     ;; (do) lowers to a void statement expression. That is right wherever its
     ;; value is discarded, but a payload is stored: (ok (do)) initialised the
     ;; uint8_t a Unit is held as from a void, and cc rejected it. An empty
-    ;; (do) is the same value as `unit`, so it is lowered as `unit` is (#301).
-    (if (is-empty-do val-expr)
-      (transpile-symbol ctx "unit")
-      (transpile-expr ctx val-expr)))
+    ;; (do) is the same value as `unit`, so in a Unit slot it is lowered as
+    ;; `unit` is (#301).
+    ;;
+    ;; Only there. The checker does not hold a payload to the Result's type, so
+    ;; in an Int slot that void initialiser was all that stopped (ok (do)) from
+    ;; building: it is an error here instead. Where the Result being built is
+    ;; not one the transpiler has registered, the (do) is left as it was.
+    (if (not (is-empty-do val-expr))
+      (transpile-expr ctx val-expr)
+      (let ((arena (. (deref ctx) arena))
+            (slot-c (match (ctx-get-current-result-type ctx)
+                      ((some result-type) (ctx-result-slot-c-type ctx result-type is-ok))
+                      ((none) ""))))
+        (cond
+          ((string-eq slot-c "") (transpile-expr ctx val-expr))
+          ((string-eq slot-c "void") (transpile-symbol ctx "unit"))
+          (else
+            (do
+              (ctx-add-error-at ctx
+                (string-build arena
+                  (list String (if is-ok "(ok (do))" "(error (do))")
+                        ": an empty (do) is the unit value, but this Result's "
+                        (if is-ok "ok" "error") " type is "
+                        (result-slot-name ctx is-ok slot-c)))
+                (ctx-sexpr-line val-expr) (ctx-sexpr-col val-expr))
+              "0"))))))
 
   (fn transpile-ok ((ctx (Ptr TranspileContext)) (value-c String))
     (@intent "Transpile ok result construction")
@@ -3313,7 +3360,7 @@
                     ((and (string-eq op "ok") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-result-payload ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr true)))
                             (transpile-ok ctx val-c)))
                         ((none)
                           (do
@@ -3323,7 +3370,7 @@
                     ((and (string-eq op "error") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-result-payload ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr false)))
                             (transpile-error ctx val-c)))
                         ((none)
                           (do

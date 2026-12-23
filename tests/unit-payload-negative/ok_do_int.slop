@@ -1,0 +1,19 @@
+;; (ok (do)) is the unit value only where the Result's ok type is Unit. The
+;; checker does not hold a payload to the Result's type, so in an Int slot the
+;; void initialiser cc rejected was all that stopped this building. Lowering
+;; every (ok (do)) as unit made it build and return ok 0 (#301).
+
+(module main
+  (type E (enum bad))
+
+  (fn f ((n Int))
+    (@intent "ok of an empty do where an Int is declared")
+    (@spec ((Int) -> (Result Int E)))
+    (ok (do)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (match (f 1)
+      ((ok v) v)
+      ((error _) 1))))

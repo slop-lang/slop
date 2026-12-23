@@ -5,6 +5,9 @@
   ;; its value is discarded. As the payload of ok it initialised the uint8_t a
   ;; Unit is stored as, and cc rejected the void initialiser. (ok unit) always
   ;; worked; (do) is the same value (#301).
+  ;;
+  ;; That holds where the slot is Unit. Anywhere else an empty (do) payload is
+  ;; an error: tests/unit-payload-negative.
 
   (type E (enum bad worse))
   (type Outcome (Result Unit E))
@@ -78,6 +81,16 @@
       ((ok _) 1)
       ((error _) 0)))
 
+  (fn stored-ok ()
+    (@intent "(ok (do)) stored in a map of (Result Unit E), where the slot is the map's value type")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((mut m (map-new arena String (Result Unit E))))
+        (map-put m "a" (ok (do)))
+        (match (map-get m "a")
+          ((some r) (is-ok r))
+          ((none) 0)))))
+
   (fn main ()
     (@intent "Entry point: non-zero exit if any Result is the wrong variant")
     (@spec (() -> Int))
@@ -106,6 +119,8 @@
         (when (!= (is-ok (chained 0)) 0)
           (set! fails (+ fails 1)))
         (when (!= (is-ok (unit-ok 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (stored-ok) 1)
           (set! fails (+ fails 1)))
         (match (alias-ok 1)
           ((ok _) (do))

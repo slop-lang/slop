@@ -918,6 +918,16 @@ run_negative_build_test "$REPO_ROOT/tests/generic-negative/list_get.slop" "gener
 run_negative_build_test "$REPO_ROOT/tests/generic-negative/some_list.slop" "generic-some-list" \
     "some_list.slop:10:20: error: some of a (List T) inside a @generic function is not supported yet"
 
+# An empty (do) is the unit value in a Unit slot only (tests/test_ok_empty_do.slop).
+# The checker does not hold an ok or error payload to the Result's type, so in
+# any other slot the transpiler reports it; cc used to, from the void (#301).
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/ok_do_int.slop" "unit-payload-ok-int" \
+    "ok_do_int.slop:12:9: error: (ok (do)): an empty (do) is the unit value, but this Result's ok type is Int"
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/error_do_enum.slop" "unit-payload-error-enum" \
+    "error_do_enum.slop:12:14: error: (error (do)): an empty (do) is the unit value, but this Result's error type is E"
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/ok_do_alias.slop" "unit-payload-ok-alias" \
+    "ok_do_alias.slop:12:11: error: (ok (do)): an empty (do) is the unit value, but this Result's ok type is String"
+
 # Arithmetic operands (#264). They were inferred and thrown away, and the
 # result was always Int, so (+ n "x") reached cc. A build drops checker
 # diagnostics (#93), so these run `slop check` only.
