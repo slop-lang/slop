@@ -175,6 +175,7 @@ types_ResolvedType* infer_infer_field_access(type_env_TypeEnv* env, types_SExpr*
 slop_option_types_ResolvedType_ptr infer_bytes_field_type(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name);
 types_ResolvedType* infer_check_field_exists(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_cond_expr(type_env_TypeEnv* env, types_SExpr* expr, types_SExprList lst);
+void infer_bind_later_pattern_fields(type_env_TypeEnv* env, types_SExpr* pattern, slop_list_types_ResolvedType_ptr payload_types);
 void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, types_SExpr* pattern);
 slop_string infer_match_pattern_head(types_SExpr* pattern);
 uint8_t infer_is_wildcard_head(slop_string head);

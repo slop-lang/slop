@@ -93,6 +93,7 @@ types_ResolvedType* infer_infer_field_access(type_env_TypeEnv* env, types_SExpr*
 slop_option_types_ResolvedType_ptr infer_bytes_field_type(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name);
 types_ResolvedType* infer_check_field_exists(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_cond_expr(type_env_TypeEnv* env, types_SExpr* expr, types_SExprList lst);
+void infer_bind_later_pattern_fields(type_env_TypeEnv* env, types_SExpr* pattern, slop_list_types_ResolvedType_ptr payload_types);
 void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, types_SExpr* pattern);
 slop_string infer_match_pattern_head(types_SExpr* pattern);
 uint8_t infer_is_wildcard_head(slop_string head);
@@ -3558,21 +3559,57 @@ types_ResolvedType* infer_infer_cond_expr(type_env_TypeEnv* env, types_SExpr* ex
     }
 }
 
+void infer_bind_later_pattern_fields(type_env_TypeEnv* env, types_SExpr* pattern, slop_list_types_ResolvedType_ptr payload_types) {
+    SLOP_PRE(((env != NULL)), "(!= env nil)");
+    SLOP_PRE(((pattern != NULL)), "(!= pattern nil)");
+    {
+        __auto_type pat_len = parser_sexpr_list_len(pattern);
+        __auto_type num_types = ((int64_t)((payload_types).len));
+        for (int64_t pi = 2; pi < pat_len; pi++) {
+            __auto_type _mv_2020 = parser_sexpr_list_get(pattern, pi);
+            if (_mv_2020.has_value) {
+                __auto_type extra_binding = _mv_2020.value;
+                {
+                    __auto_type extra_name = parser_sexpr_get_symbol_name(extra_binding);
+                    if ((!(string_eq(extra_name, SLOP_STR("")))) && (!(string_eq(extra_name, SLOP_STR("_")))) && (!(string_eq(extra_name, SLOP_STR("true")))) && (!(string_eq(extra_name, SLOP_STR("false"))))) {
+                        infer_check_binding_name(env, pattern, pi, SLOP_STR("variable"));
+                        {
+                            __auto_type type_idx = (pi - 1);
+                            if (type_idx < num_types) {
+                                __auto_type _mv_2021 = ({ __auto_type _lst = payload_types; size_t _idx = (size_t)type_idx; slop_option_types_ResolvedType_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                if (_mv_2021.has_value) {
+                                    __auto_type pt = _mv_2021.value;
+                                    type_env_env_bind_var(env, extra_name, pt);
+                                } else if (!_mv_2021.has_value) {
+                                    type_env_env_bind_var(env, extra_name, type_env_env_get_generic_type(env));
+                                }
+                            } else {
+                                type_env_env_bind_var(env, extra_name, type_env_env_get_generic_type(env));
+                            }
+                        }
+                    }
+                }
+            } else if (!_mv_2020.has_value) {
+            }
+        }
+    }
+}
+
 void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, types_SExpr* pattern) {
     SLOP_PRE(((env != NULL)), "(!= env nil)");
     SLOP_PRE(((pattern != NULL)), "(!= pattern nil)");
     if (parser_sexpr_is_list(pattern)) {
         if (parser_sexpr_list_len(pattern) > 0) {
-            __auto_type _mv_2020 = parser_sexpr_list_get(pattern, 0);
-            if (_mv_2020.has_value) {
-                __auto_type variant_expr = _mv_2020.value;
+            __auto_type _mv_2022 = parser_sexpr_list_get(pattern, 0);
+            if (_mv_2022.has_value) {
+                __auto_type variant_expr = _mv_2022.value;
                 {
                     __auto_type variant_name = parser_sexpr_get_symbol_name(variant_expr);
                     if (!(string_eq(variant_name, SLOP_STR("")))) {
                         if (parser_sexpr_list_len(pattern) > 1) {
-                            __auto_type _mv_2021 = parser_sexpr_list_get(pattern, 1);
-                            if (_mv_2021.has_value) {
-                                __auto_type binding_expr = _mv_2021.value;
+                            __auto_type _mv_2023 = parser_sexpr_list_get(pattern, 1);
+                            if (_mv_2023.has_value) {
+                                __auto_type binding_expr = _mv_2023.value;
                                 {
                                     __auto_type binding_name = parser_sexpr_get_symbol_name(binding_expr);
                                     if (!(string_eq(binding_name, SLOP_STR("")))) {
@@ -3586,29 +3623,29 @@ void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutin
                                                 type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                             } else {
                                                 if ((scrutinee_kind == types_ResolvedTypeKind_rk_option) && string_eq(variant_name, SLOP_STR("some"))) {
-                                                    __auto_type _mv_2022 = (*scrutinee_type).inner_type;
-                                                    if (_mv_2022.has_value) {
-                                                        __auto_type inner = _mv_2022.value;
+                                                    __auto_type _mv_2024 = (*scrutinee_type).inner_type;
+                                                    if (_mv_2024.has_value) {
+                                                        __auto_type inner = _mv_2024.value;
                                                         type_env_env_bind_var(env, binding_name, inner);
-                                                    } else if (!_mv_2022.has_value) {
+                                                    } else if (!_mv_2024.has_value) {
                                                         type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                                     }
                                                 } else {
                                                     if (scrutinee_kind == types_ResolvedTypeKind_rk_result) {
                                                         if (string_eq(variant_name, SLOP_STR("ok"))) {
-                                                            __auto_type _mv_2023 = (*scrutinee_type).inner_type;
-                                                            if (_mv_2023.has_value) {
-                                                                __auto_type inner = _mv_2023.value;
+                                                            __auto_type _mv_2025 = (*scrutinee_type).inner_type;
+                                                            if (_mv_2025.has_value) {
+                                                                __auto_type inner = _mv_2025.value;
                                                                 type_env_env_bind_var(env, binding_name, inner);
-                                                            } else if (!_mv_2023.has_value) {
+                                                            } else if (!_mv_2025.has_value) {
                                                                 type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                                             }
                                                         } else if (string_eq(variant_name, SLOP_STR("error"))) {
-                                                            __auto_type _mv_2024 = (*scrutinee_type).inner_type2;
-                                                            if (_mv_2024.has_value) {
-                                                                __auto_type inner2 = _mv_2024.value;
+                                                            __auto_type _mv_2026 = (*scrutinee_type).inner_type2;
+                                                            if (_mv_2026.has_value) {
+                                                                __auto_type inner2 = _mv_2026.value;
                                                                 type_env_env_bind_var(env, binding_name, inner2);
-                                                            } else if (!_mv_2024.has_value) {
+                                                            } else if (!_mv_2026.has_value) {
                                                                 type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                                             }
                                                         } else {
@@ -3619,45 +3656,15 @@ void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutin
                                                             __auto_type payload_types = types_resolved_type_get_variant_payloads(type_env_env_arena(env), scrutinee_type, variant_name);
                                                             if (((int64_t)((payload_types).len)) > 0) {
                                                                 if (!(string_eq(binding_name, SLOP_STR("true"))) && !(string_eq(binding_name, SLOP_STR("false")))) {
-                                                                    __auto_type _mv_2025 = ({ __auto_type _lst = payload_types; size_t _idx = (size_t)0; slop_option_types_ResolvedType_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                                                    if (_mv_2025.has_value) {
-                                                                        __auto_type first_type = _mv_2025.value;
+                                                                    __auto_type _mv_2027 = ({ __auto_type _lst = payload_types; size_t _idx = (size_t)0; slop_option_types_ResolvedType_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                                                    if (_mv_2027.has_value) {
+                                                                        __auto_type first_type = _mv_2027.value;
                                                                         type_env_env_bind_var(env, binding_name, first_type);
-                                                                    } else if (!_mv_2025.has_value) {
+                                                                    } else if (!_mv_2027.has_value) {
                                                                         type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                                                     }
                                                                 }
-                                                                {
-                                                                    __auto_type pat_len = parser_sexpr_list_len(pattern);
-                                                                    __auto_type num_types = ((int64_t)((payload_types).len));
-                                                                    for (int64_t pi = 2; pi < pat_len; pi++) {
-                                                                        __auto_type _mv_2026 = parser_sexpr_list_get(pattern, pi);
-                                                                        if (_mv_2026.has_value) {
-                                                                            __auto_type extra_binding = _mv_2026.value;
-                                                                            {
-                                                                                __auto_type extra_name = parser_sexpr_get_symbol_name(extra_binding);
-                                                                                if ((!(string_eq(extra_name, SLOP_STR("")))) && (!(string_eq(extra_name, SLOP_STR("_")))) && (!(string_eq(extra_name, SLOP_STR("true")))) && (!(string_eq(extra_name, SLOP_STR("false"))))) {
-                                                                                    infer_check_binding_name(env, pattern, pi, SLOP_STR("variable"));
-                                                                                    {
-                                                                                        __auto_type type_idx = (pi - 1);
-                                                                                        if (type_idx < num_types) {
-                                                                                            __auto_type _mv_2027 = ({ __auto_type _lst = payload_types; size_t _idx = (size_t)type_idx; slop_option_types_ResolvedType_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                                                                            if (_mv_2027.has_value) {
-                                                                                                __auto_type pt = _mv_2027.value;
-                                                                                                type_env_env_bind_var(env, extra_name, pt);
-                                                                                            } else if (!_mv_2027.has_value) {
-                                                                                                type_env_env_bind_var(env, extra_name, type_env_env_get_generic_type(env));
-                                                                                            }
-                                                                                        } else {
-                                                                                            type_env_env_bind_var(env, extra_name, type_env_env_get_generic_type(env));
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        } else if (!_mv_2026.has_value) {
-                                                                        }
-                                                                    }
-                                                                }
+                                                                infer_bind_later_pattern_fields(env, pattern, payload_types);
                                                             } else {
                                                                 type_env_env_bind_var(env, binding_name, type_env_env_get_generic_type(env));
                                                             }
@@ -3667,13 +3674,21 @@ void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutin
                                             }
                                         }
                                     }
+                                    if (parser_sexpr_is_string(binding_expr) || parser_sexpr_is_number(binding_expr)) {
+                                        {
+                                            __auto_type payload_types = types_resolved_type_get_variant_payloads(type_env_env_arena(env), scrutinee_type, variant_name);
+                                            if ((parser_sexpr_list_len(pattern) - 1) <= ((int64_t)((payload_types).len))) {
+                                                infer_bind_later_pattern_fields(env, pattern, payload_types);
+                                            }
+                                        }
+                                    }
                                 }
-                            } else if (!_mv_2021.has_value) {
+                            } else if (!_mv_2023.has_value) {
                             }
                         }
                     }
                 }
-            } else if (!_mv_2020.has_value) {
+            } else if (!_mv_2022.has_value) {
             }
         }
     }
