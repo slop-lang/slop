@@ -1,0 +1,18 @@
+;; A record is a C struct, and == is not defined on one: a numeric literal
+;; on a record payload failed in cc with "invalid operands" (#150).
+(module main
+  (type Pt (record (x Int) (y Int)))
+  (type Shape (union (at Pt) (nowhere Int)))
+
+  (fn code ((s Shape))
+    (@intent "Match a Pt payload against a numeric literal")
+    (@spec ((Shape) -> Int))
+    (match s
+      ((at 0) 1)
+      ((at _) 2)
+      ((nowhere _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Shape nowhere 5))))

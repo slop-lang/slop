@@ -1,0 +1,17 @@
+;; A string literal pattern lowers to slop_string_eq, which takes a slop_string
+;; and nothing else. On an Int payload only cc rejected it (#150).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn kind ((t Tok))
+    (@intent "Classify a token, with a string literal on the Int payload")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((word _) 1)
+      ((num "x") 2)
+      ((num _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (kind (union-new Tok num 5))))

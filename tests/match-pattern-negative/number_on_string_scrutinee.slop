@@ -1,0 +1,15 @@
+;; A numeric literal on a String scrutinee, in a match whose value is used:
+;; the expression lowering compared the same way and failed in cc too (#150).
+(module main
+  (fn code ((s String))
+    (@intent "Match a String against a numeric literal")
+    (@spec ((String) -> Int))
+    (let ((hit (match s
+                 (0 1)
+                 (_ 0))))
+      (+ hit 0)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code "x")))

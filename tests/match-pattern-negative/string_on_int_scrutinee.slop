@@ -1,0 +1,14 @@
+;; The same mismatch with the literal on the scrutinee itself rather than in
+;; a variant payload (#150).
+(module main
+  (fn code ((n Int))
+    (@intent "Match an Int against a string literal")
+    (@spec ((Int) -> Int))
+    (match n
+      ("x" 1)
+      (_ 0)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code 5)))

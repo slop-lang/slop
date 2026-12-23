@@ -1118,6 +1118,8 @@ literal                     ; Literal match (number, string)
 ; A pattern with more names than the variant has payloads, or a variant the
 ; type does not have, is an error. Bound names are copies: no list-push or
 ; list-pop on them.
+; A literal must be of a kind its value can be compared with: ((num "x") ...)
+; on an Int payload and ((word 0) ...) on a String one are errors.
 
 ### Result/Option Matching
 (match result

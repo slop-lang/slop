@@ -1,0 +1,17 @@
+;; true and false in a payload are literal patterns as well, and compare
+;; with == like a number (#150).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn kind ((t Tok))
+    (@intent "Classify a token, with a boolean literal on the String payload")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((word true) 1)
+      ((word _) 2)
+      ((num _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (kind (union-new Tok num 5))))

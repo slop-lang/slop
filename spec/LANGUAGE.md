@@ -597,6 +597,12 @@ matched type does not have, is an error. Names a pattern binds are copies of
 the payload: a `list-push`/`list-pop` on one is an error, because the change
 would be lost.
 
+A literal pattern must be of a kind the value it is matched against can be
+compared with. A string literal on anything but a `String`, and a number or
+`true`/`false` on a `String`, record, union, list, `Option` or `Result`, is an
+error, on the scrutinee or in a variant's payload position:
+`a string literal pattern cannot match the payload of 'num', which is Int`.
+
 (Array, list-rest, record, `(union Tag p)` and guard patterns are planned but
 not implemented; see section 10.)
 

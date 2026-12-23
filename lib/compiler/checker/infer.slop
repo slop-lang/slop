@@ -25,7 +25,8 @@
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message
                  RangeBounds range-bounds-new range-bounds-unbounded range-add range-sub range-mul
-                 range-union resolved-type-with-range int-range-expr-bounds))
+                 range-union resolved-type-with-range int-range-expr-bounds
+                 resolved-type-to-slop-string))
   (import type-env (TypeEnv env-arena env-push-scope env-pop-scope
                env-bind-var env-bind-var-as env-lookup-var env-lookup-binding VarBinding env-lookup-type
                env-lookup-function env-lookup-function-direct env-lookup-variant env-lookup-constant
@@ -3361,6 +3362,202 @@
         found)
       false))
 
+  ;; ============================================================
+  ;; Literal Patterns Against The Type They Match (#150)
+  ;;
+  ;; A literal pattern lowers to a C comparison with the value it sits on:
+  ;; slop_string_eq for a string literal, == for a number or a boolean.
+  ;; Nothing checked that the value could be compared that way, so
+  ;; ((num "x") ...) on an Int payload and ((word 0) ...) on a String one
+  ;; passed the checker and were rejected by cc.
+  ;;
+  ;; Only a kind that can never be compared is reported. Every pairing C
+  ;; accepts is left alone -- a number against a Bool, an enum or a Float, a
+  ;; boolean against an Int -- whether or not the arm could ever match,
+  ;; because those programs build and run.
+  ;; So is every pattern the transpiler never compares:
+  ;; check-match-literal-kinds lists them.
+  ;; ============================================================
+
+  (type LiteralPatternKind (enum lpk-none lpk-string lpk-number lpk-boolean))
+
+  (type PatternValueClass (enum pvc-unknown pvc-string pvc-scalar pvc-aggregate))
+
+  (fn literal-pattern-kind ((item (Ptr SExpr)))
+    (@intent "The kind of literal a pattern position holds; lpk-none for a name or a nested form")
+    (@spec (((Ptr SExpr)) -> LiteralPatternKind))
+    (@pre (!= item nil))
+    (@pure)
+    (match (deref item)
+      ((str _) 'lpk-string)
+      ((num _) 'lpk-number)
+      ((sym s)
+        (if (or (string-eq (. s name) "true") (string-eq (. s name) "false"))
+          'lpk-boolean
+          'lpk-none))
+      (else 'lpk-none)))
+
+  (fn pattern-value-class ((t (Ptr ResolvedType)))
+    (@intent "How C compares a value of this type: as a string, a scalar, an aggregate, or not known")
+    (@spec (((Ptr ResolvedType)) -> PatternValueClass))
+    (@pre (!= t nil))
+    ;; pvc-unknown is the answer for every type this pass cannot vouch for:
+    ;; Unknown, a generic T, a form alias the chain stops on (#101), a range
+    ;; over anything but Int, a pointer (a pointer scrutinee is dereferenced
+    ;; before it is compared), and the containers not listed here. A mismatch
+    ;; is only ever reported against the other three classes.
+    (let ((r (resolve-alias-chain t))
+          (kind (. (deref r) kind))
+          (name (. (deref r) name)))
+      (cond
+        ((or (== kind 'rk-record) (== kind 'rk-union) (== kind 'rk-list)
+             (== kind 'rk-option) (== kind 'rk-result))
+          'pvc-aggregate)
+        ((or (== kind 'rk-enum) (is-integer-like r))
+          'pvc-scalar)
+        ((== kind 'rk-primitive)
+          (cond
+            ((string-eq name "String") 'pvc-string)
+            ((or (string-eq name "Bool") (> (float-rank name) 0)) 'pvc-scalar)
+            (else 'pvc-unknown)))
+        (else 'pvc-unknown))))
+
+  (fn literal-kind-mismatch ((lit LiteralPatternKind) (target PatternValueClass))
+    (@intent "Can a literal of this kind never be compared with a value of this class?")
+    (@spec ((LiteralPatternKind PatternValueClass) -> Bool))
+    (@pure)
+    (cond
+      ;; slop_string_eq takes a slop_string and nothing else
+      ((== lit 'lpk-string)
+        (or (== target 'pvc-scalar) (== target 'pvc-aggregate)))
+      ;; == compares scalars; a slop_string and the other structs are not
+      ((or (== lit 'lpk-number) (== lit 'lpk-boolean))
+        (or (== target 'pvc-string) (== target 'pvc-aggregate)))
+      (else false)))
+
+  (fn check-literal-pattern-item ((env (Ptr TypeEnv)) (item (Ptr SExpr))
+                                  (value-type (Ptr ResolvedType)) (variant String))
+    (@intent "Report a literal pattern whose kind can never match the type it is compared with")
+    (@spec (((Ptr TypeEnv) (Ptr SExpr) (Ptr ResolvedType) String) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= item nil))
+    (@pre (!= value-type nil))
+    ;; variant is "" for a pattern on the scrutinee itself
+    (let ((lit (literal-pattern-kind item)))
+      (when (literal-kind-mismatch lit (pattern-value-class value-type))
+        (let ((arena (env-arena env))
+              (type-text (resolved-type-to-slop-string arena value-type))
+              (parts (list-new arena String)))
+          (list-push parts "a ")
+          (list-push parts (cond
+                             ((== lit 'lpk-string) "string")
+                             ((== lit 'lpk-number) "numeric")
+                             (else "boolean")))
+          (list-push parts " literal pattern cannot match ")
+          (if (string-eq variant "")
+            (do (list-push parts "a value of type ")
+                (list-push parts type-text))
+            (do (list-push parts "the payload of '")
+                (list-push parts variant)
+                (list-push parts "', which is ")
+                (list-push parts type-text)))
+          (env-add-error env (string-build arena parts) (sexpr-line item) (sexpr-col item))))))
+
+  (fn check-variant-literal-kinds ((env (Ptr TypeEnv)) (scrutinee-type (Ptr ResolvedType)) (pattern (Ptr SExpr)))
+    (@intent "Check each literal in a (variant p1 p2 ...) pattern against the payload declared at its position")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) (Ptr SExpr)) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= scrutinee-type nil))
+    (@pre (!= pattern nil))
+    ;; Only a union declares payloads to check against. A position past the
+    ;; variant's payloads has no type here and is left alone.
+    (when (== (. (deref scrutinee-type) kind) 'rk-union)
+      (let ((variant (match-pattern-head pattern))
+            (payloads (resolved-type-get-variant-payloads (env-arena env) scrutinee-type variant))
+            (n (sexpr-list-len pattern)))
+        (for (i 1 n)
+          (match (sexpr-list-get pattern i)
+            ((some item)
+              (match (list-get payloads (- i 1))
+                ((some payload-type)
+                  (check-literal-pattern-item env item payload-type variant))
+                ((none) (do))))
+            ((none) (do)))))))
+
+  (fn match-clause-pattern ((clause (Ptr SExpr)) (min-items Int))
+    (@intent "The pattern of a match clause that has at least min-items items: 1 for any clause, 2 for one with a body")
+    (@spec (((Ptr SExpr) Int) -> (Option (Ptr SExpr))))
+    (@pre (!= clause nil))
+    (if (and (sexpr-is-list clause) (>= (sexpr-list-len clause) min-items))
+      (sexpr-list-get clause 0)
+      (none)))
+
+  (fn check-match-literal-kinds ((env (Ptr TypeEnv)) (scrutinee-type (Ptr ResolvedType)) (items (List (Ptr SExpr))))
+    (@intent "Check the literal patterns of a match that every lowering compares with the value")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) (List (Ptr SExpr))) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= scrutinee-type nil))
+    ;; A literal is only an error if it reaches a comparison, and the
+    ;; transpiler does not compare every pattern it is given. What it skips
+    ;; builds and runs, so it is skipped here as well:
+    ;;   - a clause with no body is never lowered;
+    ;;   - a match whose value is used stops at its first catch-all, so nothing
+    ;;     is checked after one (as a statement that arm is an error, #151);
+    ;;   - a match with a some/none/ok/error arm is lowered as an Option or a
+    ;;     Result, which drops or reports a pattern it does not know;
+    ;;   - a literal as a whole pattern beside a variant arm, or a variant arm
+    ;;     beside such a literal, picks a different lowering as a statement
+    ;;     than as a value, so neither is checked in a match that mixes them;
+    ;;   - true/false as a whole pattern is left to the lowerings.
+    (let ((len (list-len items))
+          (mut has-tagged false)
+          (mut has-top-literal false)
+          (mut has-variant-arm false)
+          (mut i 2))
+      ;; The shape of the match, from every clause, with a body or without:
+      ;; that is what the transpiler picks the lowering from.
+      (while (< i len)
+        (match (list-get items i)
+          ((some clause)
+            (match (match-clause-pattern clause 1)
+              ((some pattern)
+                (let ((head (match-pattern-head pattern))
+                      (kind (literal-pattern-kind pattern)))
+                  (cond
+                    ((or (string-eq head "some") (string-eq head "none")
+                         (string-eq head "ok") (string-eq head "error"))
+                      (set! has-tagged true))
+                    ((sexpr-is-list pattern)
+                      (when (not (string-eq head "quote"))
+                        (set! has-variant-arm true)))
+                    ((or (== kind 'lpk-string) (== kind 'lpk-number))
+                      (set! has-top-literal true))
+                    (else (do)))))
+              ((none) (do))))
+          ((none) (do)))
+        (set! i (+ i 1)))
+      (when (not has-tagged)
+        (let ((mut j 2)
+              (mut live true))
+          (while (and (< j len) live)
+            (match (list-get items j)
+              ((some clause)
+                (match (match-clause-pattern clause 2)
+                  ((some pattern)
+                    (cond
+                      ((is-wildcard-head (match-pattern-head pattern))
+                        (set! live false))
+                      ((sexpr-is-list pattern)
+                        (when (not has-top-literal)
+                          (check-variant-literal-kinds env scrutinee-type pattern)))
+                      (else
+                        (when (and (not has-variant-arm)
+                                   (!= (literal-pattern-kind pattern) 'lpk-boolean))
+                          (check-literal-pattern-item env pattern scrutinee-type "")))))
+                  ((none) (do))))
+              ((none) (do)))
+            (set! j (+ j 1)))))))
+
   (fn string-list-contains ((names (List String)) (name String))
     (@intent "Check if a list of names contains the given name")
     (@spec (((List String) String) -> Bool))
@@ -3493,6 +3690,7 @@
                               ((none) (env-get-unit-type env)))
                             (env-get-unit-type env)))
           (mut i 2))  ;; Skip 'match' and scrutinee
+      (check-match-literal-kinds env scrutinee-type items)
       ;; Process each clause
       (while (< i len)
         (match (list-get items i)

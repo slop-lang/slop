@@ -1,0 +1,17 @@
+;; An enum is a C enum, which slop_string_eq cannot take either (#150).
+(module main
+  (type Paint (enum red blue))
+  (type Mark (union (dot Paint) (gap Int)))
+
+  (fn code ((m Mark))
+    (@intent "Match a Paint payload against a string literal")
+    (@spec ((Mark) -> Int))
+    (match m
+      ((dot "red") 1)
+      ((dot _) 2)
+      ((gap _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Mark gap 5))))

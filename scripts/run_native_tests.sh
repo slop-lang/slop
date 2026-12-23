@@ -807,6 +807,25 @@ run_negative_check_test "$REPO_ROOT/tests/enum-pattern-negative/paren_arm.slop" 
 run_negative_build_test "$REPO_ROOT/tests/enum-pattern-negative/paren_arm.slop" "enum-paren-arm" \
     "paren_arm.slop:11:8: error: a match on enum 'Paint' names a variant as 'red, not (red)"
 
+# A literal pattern whose kind C cannot compare with the value it sits on: a
+# string literal on anything but a String, a number or a boolean on a String
+# or a struct. Each passed the checker and failed in cc (#150). The pairings
+# that do build are pinned by tests/test_match_literal_kinds.slop.
+MPN="$REPO_ROOT/tests/match-pattern-negative"
+while IFS='|' read -r mp_name mp_expected <&3; do
+    run_negative_check_test "$MPN/$mp_name.slop" "match-pattern-check-$mp_name" "$mp_expected"
+    run_negative_build_test "$MPN/$mp_name.slop" "match-pattern-build-$mp_name" "$mp_expected"
+done 3<<'MP_CASES'
+string_on_int_payload|string_on_int_payload.slop:11:13: error: a string literal pattern cannot match the payload of 'num', which is Int
+number_on_string_payload|number_on_string_payload.slop:10:14: error: a numeric literal pattern cannot match the payload of 'word', which is String
+string_on_int_scrutinee|string_on_int_scrutinee.slop:8:8: error: a string literal pattern cannot match a value of type Int
+number_on_string_scrutinee|number_on_string_scrutinee.slop:8:19: error: a numeric literal pattern cannot match a value of type String
+string_on_enum_payload|string_on_enum_payload.slop:10:13: error: a string literal pattern cannot match the payload of 'dot', which is Paint
+number_on_record_payload|number_on_record_payload.slop:11:12: error: a numeric literal pattern cannot match the payload of 'at', which is Pt
+boolean_on_string_payload|boolean_on_string_payload.slop:10:14: error: a boolean literal pattern cannot match the payload of 'word', which is String
+string_on_second_payload|string_on_second_payload.slop:10:16: error: a string literal pattern cannot match the payload of 'kv', which is Int
+MP_CASES
+
 # map-len / set-len count the collection they name; the checker rejects the
 # other one, and a well-typed use checks clean.
 run_negative_check_test "$REPO_ROOT/tests/collection-len-negative/map_len_of_set.slop" "map-len-of-set" \
