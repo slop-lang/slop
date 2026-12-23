@@ -105,24 +105,24 @@ types_RangeBounds types_range_union(types_RangeBounds a, types_RangeBounds b) {
 }
 
 uint8_t types_range_expr_has_dots(types_SExpr* expr) {
-    __auto_type _mv_5 = (*expr);
-    switch (_mv_5.tag) {
+    __auto_type _mv_7 = (*expr);
+    switch (_mv_7.tag) {
         case types_SExpr_lst:
         {
-            __auto_type l = _mv_5.data.lst;
+            __auto_type l = _mv_7.data.lst;
             {
                 __auto_type items = l.items;
                 __auto_type len = ((int64_t)((items).len));
                 uint8_t found = 0;
                 for (int64_t i = 1; i < len; i++) {
-                    __auto_type _mv_6 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                    if (_mv_6.has_value) {
-                        __auto_type item = _mv_6.value;
-                        __auto_type _mv_7 = (*item);
-                        switch (_mv_7.tag) {
+                    __auto_type _mv_8 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                    if (_mv_8.has_value) {
+                        __auto_type item = _mv_8.value;
+                        __auto_type _mv_9 = (*item);
+                        switch (_mv_9.tag) {
                             case types_SExpr_sym:
                             {
-                                __auto_type s = _mv_7.data.sym;
+                                __auto_type s = _mv_9.data.sym;
                                 if (string_eq(s.name, SLOP_STR(".."))) {
                                     found = 1;
                                 }
@@ -132,7 +132,7 @@ uint8_t types_range_expr_has_dots(types_SExpr* expr) {
                                 break;
                             }
                         }
-                    } else if (!_mv_6.has_value) {
+                    } else if (!_mv_8.has_value) {
                     }
                 }
                 return found;
@@ -148,23 +148,23 @@ types_RangeBounds types_range_bounds_of_expr(types_SExpr* expr) {
     {
         __auto_type b = types_range_bounds_unbounded();
         uint8_t seen_dots = 0;
-        __auto_type _mv_8 = (*expr);
-        switch (_mv_8.tag) {
+        __auto_type _mv_10 = (*expr);
+        switch (_mv_10.tag) {
             case types_SExpr_lst:
             {
-                __auto_type l = _mv_8.data.lst;
+                __auto_type l = _mv_10.data.lst;
                 {
                     __auto_type items = l.items;
                     __auto_type len = ((int64_t)((items).len));
                     for (int64_t i = 1; i < len; i++) {
-                        __auto_type _mv_9 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                        if (_mv_9.has_value) {
-                            __auto_type item = _mv_9.value;
-                            __auto_type _mv_10 = (*item);
-                            switch (_mv_10.tag) {
+                        __auto_type _mv_11 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                        if (_mv_11.has_value) {
+                            __auto_type item = _mv_11.value;
+                            __auto_type _mv_12 = (*item);
+                            switch (_mv_12.tag) {
                                 case types_SExpr_num:
                                 {
-                                    __auto_type n = _mv_10.data.num;
+                                    __auto_type n = _mv_12.data.num;
                                     if (!(n.is_float)) {
                                         if (seen_dots) {
                                             b = (types_RangeBounds){b.has_min, 1, b.min_val, n.int_value};
@@ -176,7 +176,7 @@ types_RangeBounds types_range_bounds_of_expr(types_SExpr* expr) {
                                 }
                                 case types_SExpr_sym:
                                 {
-                                    __auto_type s = _mv_10.data.sym;
+                                    __auto_type s = _mv_12.data.sym;
                                     if (string_eq(s.name, SLOP_STR(".."))) {
                                         seen_dots = 1;
                                     }
@@ -186,7 +186,7 @@ types_RangeBounds types_range_bounds_of_expr(types_SExpr* expr) {
                                     break;
                                 }
                             }
-                        } else if (!_mv_9.has_value) {
+                        } else if (!_mv_11.has_value) {
                         }
                     }
                 }
@@ -206,23 +206,23 @@ slop_string types_range_expr_problem(types_SExpr* expr) {
         int64_t dots = 0;
         int64_t before = 0;
         int64_t after = 0;
-        __auto_type _mv_11 = (*expr);
-        switch (_mv_11.tag) {
+        __auto_type _mv_13 = (*expr);
+        switch (_mv_13.tag) {
             case types_SExpr_lst:
             {
-                __auto_type l = _mv_11.data.lst;
+                __auto_type l = _mv_13.data.lst;
                 {
                     __auto_type items = l.items;
                     __auto_type len = ((int64_t)((items).len));
                     for (int64_t i = 1; i < len; i++) {
-                        __auto_type _mv_12 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                        if (_mv_12.has_value) {
-                            __auto_type item = _mv_12.value;
-                            __auto_type _mv_13 = (*item);
-                            switch (_mv_13.tag) {
+                        __auto_type _mv_14 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                        if (_mv_14.has_value) {
+                            __auto_type item = _mv_14.value;
+                            __auto_type _mv_15 = (*item);
+                            switch (_mv_15.tag) {
                                 case types_SExpr_sym:
                                 {
-                                    __auto_type s = _mv_13.data.sym;
+                                    __auto_type s = _mv_15.data.sym;
                                     if (string_eq(s.name, SLOP_STR(".."))) {
                                         dots = (dots + 1);
                                     } else {
@@ -232,7 +232,7 @@ slop_string types_range_expr_problem(types_SExpr* expr) {
                                 }
                                 case types_SExpr_num:
                                 {
-                                    __auto_type n = _mv_13.data.num;
+                                    __auto_type n = _mv_15.data.num;
                                     if (n.is_float) {
                                         problem = SLOP_STR("range bounds must be integer literals");
                                     } else if (dots == 0) {
@@ -247,7 +247,7 @@ slop_string types_range_expr_problem(types_SExpr* expr) {
                                     break;
                                 }
                             }
-                        } else if (!_mv_12.has_value) {
+                        } else if (!_mv_14.has_value) {
                         }
                     }
                 }
@@ -277,19 +277,19 @@ slop_string types_range_expr_problem(types_SExpr* expr) {
 }
 
 slop_option_types_RangeBounds types_int_range_expr_bounds(types_SExpr* expr) {
-    __auto_type _mv_14 = (*expr);
-    switch (_mv_14.tag) {
+    __auto_type _mv_16 = (*expr);
+    switch (_mv_16.tag) {
         case types_SExpr_lst:
         {
-            __auto_type l = _mv_14.data.lst;
-            __auto_type _mv_15 = ({ __auto_type _lst = l.items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_15.has_value) {
-                __auto_type head = _mv_15.value;
-                __auto_type _mv_16 = (*head);
-                switch (_mv_16.tag) {
+            __auto_type l = _mv_16.data.lst;
+            __auto_type _mv_17 = ({ __auto_type _lst = l.items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_17.has_value) {
+                __auto_type head = _mv_17.value;
+                __auto_type _mv_18 = (*head);
+                switch (_mv_18.tag) {
                     case types_SExpr_sym:
                     {
-                        __auto_type s = _mv_16.data.sym;
+                        __auto_type s = _mv_18.data.sym;
                         if ((string_eq(s.name, SLOP_STR("Int"))) && (types_range_expr_has_dots(expr)) && (string_eq(types_range_expr_problem(expr), SLOP_STR("")))) {
                             return (slop_option_types_RangeBounds){.has_value = 1, .value = types_range_bounds_of_expr(expr)};
                         } else {
@@ -300,7 +300,7 @@ slop_option_types_RangeBounds types_int_range_expr_bounds(types_SExpr* expr) {
                         return (slop_option_types_RangeBounds){.has_value = false};
                     }
                 }
-            } else if (!_mv_15.has_value) {
+            } else if (!_mv_17.has_value) {
                 return (slop_option_types_RangeBounds){.has_value = false};
             }
             SLOP_UNREACHABLE();
@@ -391,7 +391,7 @@ types_RangeBounds types_range_mul(types_RangeBounds a, types_RangeBounds b) {
                 __auto_type p2 = (a_lo * b_hi);
                 __auto_type p3 = (a_hi * b_lo);
                 __auto_type p4 = (a_hi * b_hi);
-                return (types_RangeBounds){1, 1, ((((p1) < (p2) ? (p1) : (p2))) < (((p3) < (p4) ? (p3) : (p4))) ? (((p1) < (p2) ? (p1) : (p2))) : (((p3) < (p4) ? (p3) : (p4)))), ((((p1) > (p2) ? (p1) : (p2))) > (((p3) > (p4) ? (p3) : (p4))) ? (((p1) > (p2) ? (p1) : (p2))) : (((p3) > (p4) ? (p3) : (p4))))};
+                return (types_RangeBounds){1, 1, ({ __auto_type _mm_19 = (((p1) < (p2) ? (p1) : (p2))); __auto_type _mm_20 = (((p3) < (p4) ? (p3) : (p4))); (_mm_19 < _mm_20 ? _mm_19 : _mm_20); }), ({ __auto_type _mm_21 = (((p1) > (p2) ? (p1) : (p2))); __auto_type _mm_22 = (((p3) > (p4) ? (p3) : (p4))); (_mm_21 > _mm_22 ? _mm_21 : _mm_22); })};
             }
         } else if ((a.has_min) && (b.has_min) && ((a_lo >= 0)) && ((b_lo >= 0)) && (!(types_mul_overflows(a_lo, b_lo)))) {
             return (types_RangeBounds){1, 0, (a_lo * b_lo), 0};
@@ -460,22 +460,22 @@ slop_option_types_RangeBounds types_resolved_type_range(types_ResolvedType* t) {
         slop_option_types_RangeBounds found = (slop_option_types_RangeBounds){.has_value = false};
         uint8_t done = 0;
         while (!(done) && (steps < 64)) {
-            __auto_type _mv_17 = (*cur).range;
-            if (_mv_17.has_value) {
-                __auto_type b = _mv_17.value;
+            __auto_type _mv_23 = (*cur).range;
+            if (_mv_23.has_value) {
+                __auto_type b = _mv_23.value;
                 found = (slop_option_types_RangeBounds){.has_value = 1, .value = b};
                 done = 1;
-            } else if (!_mv_17.has_value) {
+            } else if (!_mv_23.has_value) {
                 {
                     __auto_type c_name = (*cur).c_name;
                     __auto_type c_len = string_len(c_name);
                     if (((*cur).kind == types_ResolvedTypeKind_rk_primitive) && !(((c_len > 0) && (c_name.data[(c_len - 1)] == 42)))) {
-                        __auto_type _mv_18 = (*cur).inner_type;
-                        if (_mv_18.has_value) {
-                            __auto_type next = _mv_18.value;
+                        __auto_type _mv_24 = (*cur).inner_type;
+                        if (_mv_24.has_value) {
+                            __auto_type next = _mv_24.value;
                             cur = next;
                             steps = (steps + 1);
-                        } else if (!_mv_18.has_value) {
+                        } else if (!_mv_24.has_value) {
                             done = 1;
                         }
                     } else {
@@ -598,14 +598,14 @@ slop_option_int types_resolved_type_get_variant_index(types_ResolvedType* t, slo
         uint8_t done = 0;
         slop_option_int found = (slop_option_int){.has_value = false};
         while ((i < len) && !(done)) {
-            __auto_type _mv_19 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_19.has_value) {
-                __auto_type v = _mv_19.value;
+            __auto_type _mv_25 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_25.has_value) {
+                __auto_type v = _mv_25.value;
                 if (string_eq(v.name, name)) {
                     done = 1;
                     found = (slop_option_int){.has_value = 1, .value = v.index};
                 }
-            } else if (!_mv_19.has_value) {
+            } else if (!_mv_25.has_value) {
             }
             i = (i + 1);
         }
@@ -623,14 +623,14 @@ slop_option_types_ResolvedType_ptr types_resolved_type_get_variant_payload(types
             uint8_t done = 0;
             slop_option_types_ResolvedType_ptr found = (slop_option_types_ResolvedType_ptr){.has_value = false};
             while ((i < len) && !(done)) {
-                __auto_type _mv_20 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                if (_mv_20.has_value) {
-                    __auto_type v = _mv_20.value;
+                __auto_type _mv_26 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                if (_mv_26.has_value) {
+                    __auto_type v = _mv_26.value;
                     if (string_eq(v.name, name)) {
                         done = 1;
                         found = v.payload_type;
                     }
-                } else if (!_mv_20.has_value) {
+                } else if (!_mv_26.has_value) {
                 }
                 i = (i + 1);
             }
@@ -651,14 +651,14 @@ slop_list_types_ResolvedType_ptr types_resolved_type_get_variant_payloads(slop_a
             uint8_t done = 0;
             slop_list_types_ResolvedType_ptr found = ((slop_list_types_ResolvedType_ptr){ .data = NULL, .len = 0, .cap = 0, .arena = arena });
             while ((i < len) && !(done)) {
-                __auto_type _mv_21 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                if (_mv_21.has_value) {
-                    __auto_type v = _mv_21.value;
+                __auto_type _mv_27 = ({ __auto_type _lst = variants; size_t _idx = (size_t)i; slop_option_types_ResolvedVariant _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                if (_mv_27.has_value) {
+                    __auto_type v = _mv_27.value;
                     if (string_eq(v.name, name)) {
                         done = 1;
                         found = v.payload_types;
                     }
-                } else if (!_mv_21.has_value) {
+                } else if (!_mv_27.has_value) {
                 }
                 i = (i + 1);
             }
@@ -678,13 +678,13 @@ uint8_t types_resolved_type_has_field(types_ResolvedType* t, slop_string name) {
         int64_t i = 0;
         uint8_t found = 0;
         while ((i < len) && !(found)) {
-            __auto_type _mv_22 = ({ __auto_type _lst = fields; size_t _idx = (size_t)i; slop_option_types_ResolvedField _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_22.has_value) {
-                __auto_type f = _mv_22.value;
+            __auto_type _mv_28 = ({ __auto_type _lst = fields; size_t _idx = (size_t)i; slop_option_types_ResolvedField _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_28.has_value) {
+                __auto_type f = _mv_28.value;
                 if (string_eq(f.name, name)) {
                     found = 1;
                 }
-            } else if (!_mv_22.has_value) {
+            } else if (!_mv_28.has_value) {
             }
             i = (i + 1);
         }
@@ -701,14 +701,14 @@ slop_option_types_ResolvedType_ptr types_resolved_type_get_field_type(types_Reso
         uint8_t found = 0;
         slop_option_types_ResolvedType_ptr result = (slop_option_types_ResolvedType_ptr){.has_value = false};
         while ((i < len) && !(found)) {
-            __auto_type _mv_23 = ({ __auto_type _lst = fields; size_t _idx = (size_t)i; slop_option_types_ResolvedField _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_23.has_value) {
-                __auto_type f = _mv_23.value;
+            __auto_type _mv_29 = ({ __auto_type _lst = fields; size_t _idx = (size_t)i; slop_option_types_ResolvedField _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_29.has_value) {
+                __auto_type f = _mv_29.value;
                 if (string_eq(f.name, name)) {
                     found = 1;
                     result = (slop_option_types_ResolvedType_ptr){.has_value = 1, .value = f.field_type};
                 }
-            } else if (!_mv_23.has_value) {
+            } else if (!_mv_29.has_value) {
             }
             i = (i + 1);
         }
@@ -723,88 +723,88 @@ slop_string types_resolved_type_to_slop_string(slop_arena* arena, types_Resolved
         {
             __auto_type kind = (*t).kind;
             __auto_type name = (*t).name;
-            __auto_type _mv_24 = kind;
-            if (_mv_24 == types_ResolvedTypeKind_rk_primitive) {
+            __auto_type _mv_30 = kind;
+            if (_mv_30 == types_ResolvedTypeKind_rk_primitive) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_record) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_record) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_enum) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_enum) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_union) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_union) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_function) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_function) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_range) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_range) {
                 return name;
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_option) {
-                __auto_type _mv_25 = (*t).inner_type;
-                if (_mv_25.has_value) {
-                    __auto_type inner = _mv_25.value;
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_option) {
+                __auto_type _mv_31 = (*t).inner_type;
+                if (_mv_31.has_value) {
+                    __auto_type inner = _mv_31.value;
                     return string_concat(arena, SLOP_STR("(Option "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
-                } else if (!_mv_25.has_value) {
+                } else if (!_mv_31.has_value) {
                     return SLOP_STR("Option");
                 }
                 SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_ptr) {
-                __auto_type _mv_26 = (*t).inner_type;
-                if (_mv_26.has_value) {
-                    __auto_type inner = _mv_26.value;
-                    return string_concat(arena, SLOP_STR("(Ptr "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
-                } else if (!_mv_26.has_value) {
-                    return SLOP_STR("Ptr");
-                }
-                SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_list) {
-                __auto_type _mv_27 = (*t).inner_type;
-                if (_mv_27.has_value) {
-                    __auto_type inner = _mv_27.value;
-                    return string_concat(arena, SLOP_STR("(List "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
-                } else if (!_mv_27.has_value) {
-                    return SLOP_STR("List");
-                }
-                SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_map) {
-                __auto_type _mv_28 = (*t).inner_type;
-                if (_mv_28.has_value) {
-                    __auto_type key_type = _mv_28.value;
-                    __auto_type _mv_29 = (*t).inner_type2;
-                    if (_mv_29.has_value) {
-                        __auto_type val_type = _mv_29.value;
-                        return string_concat(arena, SLOP_STR("(Map "), string_concat(arena, types_resolved_type_to_slop_string(arena, key_type), string_concat(arena, SLOP_STR(" "), string_concat(arena, types_resolved_type_to_slop_string(arena, val_type), SLOP_STR(")")))));
-                    } else if (!_mv_29.has_value) {
-                        return string_concat(arena, SLOP_STR("(Map "), string_concat(arena, types_resolved_type_to_slop_string(arena, key_type), SLOP_STR(")")));
-                    }
-                    SLOP_UNREACHABLE();
-                } else if (!_mv_28.has_value) {
-                    return SLOP_STR("Map");
-                }
-                SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_result) {
-                __auto_type _mv_30 = (*t).inner_type;
-                if (_mv_30.has_value) {
-                    __auto_type ok_type = _mv_30.value;
-                    __auto_type _mv_31 = (*t).inner_type2;
-                    if (_mv_31.has_value) {
-                        __auto_type err_type = _mv_31.value;
-                        return string_concat(arena, SLOP_STR("(Result "), string_concat(arena, types_resolved_type_to_slop_string(arena, ok_type), string_concat(arena, SLOP_STR(" "), string_concat(arena, types_resolved_type_to_slop_string(arena, err_type), SLOP_STR(")")))));
-                    } else if (!_mv_31.has_value) {
-                        return string_concat(arena, SLOP_STR("(Result "), string_concat(arena, types_resolved_type_to_slop_string(arena, ok_type), SLOP_STR(")")));
-                    }
-                    SLOP_UNREACHABLE();
-                } else if (!_mv_30.has_value) {
-                    return SLOP_STR("Result");
-                }
-                SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_array) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_ptr) {
                 __auto_type _mv_32 = (*t).inner_type;
                 if (_mv_32.has_value) {
                     __auto_type inner = _mv_32.value;
-                    return string_concat(arena, SLOP_STR("(Array "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
+                    return string_concat(arena, SLOP_STR("(Ptr "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
                 } else if (!_mv_32.has_value) {
+                    return SLOP_STR("Ptr");
+                }
+                SLOP_UNREACHABLE();
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_list) {
+                __auto_type _mv_33 = (*t).inner_type;
+                if (_mv_33.has_value) {
+                    __auto_type inner = _mv_33.value;
+                    return string_concat(arena, SLOP_STR("(List "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
+                } else if (!_mv_33.has_value) {
+                    return SLOP_STR("List");
+                }
+                SLOP_UNREACHABLE();
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_map) {
+                __auto_type _mv_34 = (*t).inner_type;
+                if (_mv_34.has_value) {
+                    __auto_type key_type = _mv_34.value;
+                    __auto_type _mv_35 = (*t).inner_type2;
+                    if (_mv_35.has_value) {
+                        __auto_type val_type = _mv_35.value;
+                        return string_concat(arena, SLOP_STR("(Map "), string_concat(arena, types_resolved_type_to_slop_string(arena, key_type), string_concat(arena, SLOP_STR(" "), string_concat(arena, types_resolved_type_to_slop_string(arena, val_type), SLOP_STR(")")))));
+                    } else if (!_mv_35.has_value) {
+                        return string_concat(arena, SLOP_STR("(Map "), string_concat(arena, types_resolved_type_to_slop_string(arena, key_type), SLOP_STR(")")));
+                    }
+                    SLOP_UNREACHABLE();
+                } else if (!_mv_34.has_value) {
+                    return SLOP_STR("Map");
+                }
+                SLOP_UNREACHABLE();
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_result) {
+                __auto_type _mv_36 = (*t).inner_type;
+                if (_mv_36.has_value) {
+                    __auto_type ok_type = _mv_36.value;
+                    __auto_type _mv_37 = (*t).inner_type2;
+                    if (_mv_37.has_value) {
+                        __auto_type err_type = _mv_37.value;
+                        return string_concat(arena, SLOP_STR("(Result "), string_concat(arena, types_resolved_type_to_slop_string(arena, ok_type), string_concat(arena, SLOP_STR(" "), string_concat(arena, types_resolved_type_to_slop_string(arena, err_type), SLOP_STR(")")))));
+                    } else if (!_mv_37.has_value) {
+                        return string_concat(arena, SLOP_STR("(Result "), string_concat(arena, types_resolved_type_to_slop_string(arena, ok_type), SLOP_STR(")")));
+                    }
+                    SLOP_UNREACHABLE();
+                } else if (!_mv_36.has_value) {
+                    return SLOP_STR("Result");
+                }
+                SLOP_UNREACHABLE();
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_array) {
+                __auto_type _mv_38 = (*t).inner_type;
+                if (_mv_38.has_value) {
+                    __auto_type inner = _mv_38.value;
+                    return string_concat(arena, SLOP_STR("(Array "), string_concat(arena, types_resolved_type_to_slop_string(arena, inner), SLOP_STR(")")));
+                } else if (!_mv_38.has_value) {
                     return SLOP_STR("Array");
                 }
                 SLOP_UNREACHABLE();
-            } else if (_mv_24 == types_ResolvedTypeKind_rk_typevar) {
+            } else if (_mv_30 == types_ResolvedTypeKind_rk_typevar) {
                 return name;
             } else {
                 return name;
@@ -816,12 +816,12 @@ slop_string types_resolved_type_to_slop_string(slop_arena* arena, types_Resolved
 slop_string types_mutation_error_message(slop_arena* arena, types_MutationKind kind, types_BindingOrigin origin, slop_string name, uint8_t via_field) {
     {
         __auto_type q = std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 3 * sizeof(slop_string)), .len = 3, .cap = 3, .arena = arena }; _ll.data[0] = SLOP_STR("'"); _ll.data[1] = name; _ll.data[2] = SLOP_STR("'"); _ll; }));
-        __auto_type _mv_33 = origin;
-        if (_mv_33 == types_BindingOrigin_origin_param) {
-            __auto_type _mv_34 = kind;
-            if (_mv_34 == types_MutationKind_mut_assign) {
+        __auto_type _mv_39 = origin;
+        if (_mv_39 == types_BindingOrigin_origin_param) {
+            __auto_type _mv_40 = kind;
+            if (_mv_40 == types_MutationKind_mut_assign) {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot assign to parameter "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - it is read-only; declare it (mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" T) to modify a local copy, or pass a (Ptr T) to change the caller's value"); _ll; }));
-            } else if (_mv_34 == types_MutationKind_mut_field) {
+            } else if (_mv_40 == types_MutationKind_mut_field) {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot change a field of parameter "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - it is read-only; declare it (mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" T) to modify a local copy, or pass a (Ptr T) to change the caller's value"); _ll; }));
             } else {
                 {
@@ -833,17 +833,17 @@ slop_string types_mutation_error_message(slop_arena* arena, types_MutationKind k
                     }
                 }
             }
-        } else if (_mv_33 == types_BindingOrigin_origin_local) {
+        } else if (_mv_39 == types_BindingOrigin_origin_local) {
             if (kind == types_MutationKind_mut_assign) {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot assign to "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - it is immutable; declare it (let ((mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" ...)))"); _ll; }));
             } else {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot change a field of "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - it is immutable; declare it (let ((mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" ...)))"); _ll; }));
             }
-        } else if (_mv_33 == types_BindingOrigin_origin_bound) {
-            __auto_type _mv_35 = kind;
-            if (_mv_35 == types_MutationKind_mut_assign) {
+        } else if (_mv_39 == types_BindingOrigin_origin_bound) {
+            __auto_type _mv_41 = kind;
+            if (_mv_41 == types_MutationKind_mut_assign) {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot assign to "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - names bound by for, for-each, match and with-arena are immutable; copy it into (let ((mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" ...)))"); _ll; }));
-            } else if (_mv_35 == types_MutationKind_mut_field) {
+            } else if (_mv_41 == types_MutationKind_mut_field) {
                 return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 5 * sizeof(slop_string)), .len = 5, .cap = 5, .arena = arena }; _ll.data[0] = SLOP_STR("cannot change a field of "); _ll.data[1] = q; _ll.data[2] = SLOP_STR(" - names bound by for, for-each, match and with-arena are immutable; copy it into (let ((mut "); _ll.data[3] = name; _ll.data[4] = SLOP_STR(" ...)))"); _ll; }));
             } else {
                 {
@@ -851,7 +851,7 @@ slop_string types_mutation_error_message(slop_arena* arena, types_MutationKind k
                     return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 7 * sizeof(slop_string)), .len = 7, .cap = 7, .arena = arena }; _ll.data[0] = SLOP_STR("cannot "); _ll.data[1] = verb; _ll.data[2] = ((via_field) ? SLOP_STR(" a field of ") : SLOP_STR(" ")); _ll.data[3] = q; _ll.data[4] = SLOP_STR(" - a for-each or match binding is a copy, so the change would be lost; change a (let ((mut "); _ll.data[5] = name; _ll.data[6] = SLOP_STR(" ...))) copy and write it back (list-set, map-put), or hold the element as a (Ptr T)"); _ll; }));
                 }
             }
-        } else if (_mv_33 == types_BindingOrigin_origin_const) {
+        } else if (_mv_39 == types_BindingOrigin_origin_const) {
             return std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 2 * sizeof(slop_string)), .len = 2, .cap = 2, .arena = arena }; _ll.data[0] = (((kind == types_MutationKind_mut_assign)) ? SLOP_STR("cannot assign to constant ") : SLOP_STR("cannot change a field of constant ")); _ll.data[1] = q; _ll; }));
         }
         SLOP_UNREACHABLE();
