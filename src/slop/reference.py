@@ -90,6 +90,8 @@ struct). Use (Ptr T) or (List T) for self-referencing variants:
 (Option T)              ; T or none
 (Result T E)            ; Success or error
 (Fn (A B) -> R)         ; Function pointer
+(Fn (A B) R)            ; The same type, without the arrow
+(Fn R)                  ; Shorthand for (Fn () -> R)
 
 ### Concurrency Types (thread library)
 (Chan T)                ; Typed channel

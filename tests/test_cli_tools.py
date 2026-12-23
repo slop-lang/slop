@@ -366,8 +366,9 @@ class TestBuildLibrary:
         assert (tmp_path / "slop_mathy.h").exists()
 
     def test_static_output_keeps_given_suffix(self, monkeypatch, capsys, tmp_path):
-        # -o m.a wrote m.a.a (#304). The intermediate C keeps its m.a.c name,
-        # as in 0.4.1, so a build never overwrites an m.c beside it
+        # -o m.a wrote m.a.a (#304). The intermediate C is written as m.a.c,
+        # so a build never overwrites an m.c beside it, and is removed once
+        # the library is built (#390)
         (tmp_path / "m.c").write_text("/* not ours */\n")
         src = tmp_path / "mathy.slop"
         src.write_text(MATHY_MODULE)
@@ -376,6 +377,7 @@ class TestBuildLibrary:
         assert rc == 0, out + err
         assert (tmp_path / "m.a").exists()
         assert not (tmp_path / "m.a.a").exists()
+        assert not (tmp_path / "m.a.c").exists()
         assert (tmp_path / "m.c").read_text() == "/* not ours */\n"
 
     def test_shared_output_keeps_given_suffix(self, monkeypatch, capsys, tmp_path):
@@ -387,6 +389,47 @@ class TestBuildLibrary:
         assert rc == 0, out + err
         assert (tmp_path / f"libm{ext}").exists()
         assert not (tmp_path / f"libm{ext}{ext}").exists()
+
+    @pytest.mark.parametrize("name", ["m.so", "m.dylib"])
+    def test_shared_output_is_used_as_given(self, monkeypatch, capsys, tmp_path, name):
+        # -o m.so wrote m.so.dylib on macOS, and left m.so.c behind (#390)
+        src = tmp_path / "mathy.slop"
+        src.write_text(MATHY_MODULE)
+        rc, out, err = run_cli(monkeypatch, capsys, "build", str(src),
+                               "--library", "shared", "-o", str(tmp_path / name))
+        assert rc == 0, out + err
+        assert sorted(p.name for p in tmp_path.glob("m.*")) == [name]
+
+    @pytest.mark.parametrize("kind,name", [("static", "m.a"), ("shared", "m.so")])
+    def test_debug_library_keeps_its_c(self, monkeypatch, capsys, tmp_path, kind, name):
+        # The debug info names the intermediate C, so a debugger needs it
+        src = tmp_path / "mathy.slop"
+        src.write_text(MATHY_MODULE)
+        rc, out, err = run_cli(monkeypatch, capsys, "build", str(src), "--debug",
+                               "--library", kind, "-o", str(tmp_path / name))
+        assert rc == 0, out + err
+        assert (tmp_path / name).exists()
+        assert (tmp_path / f"{name}.c").exists()
+
+    def test_shared_output_gains_the_platform_suffix(self, monkeypatch, capsys, tmp_path):
+        ext = ".dylib" if sys.platform == "darwin" else ".so"
+        src = tmp_path / "mathy.slop"
+        src.write_text(MATHY_MODULE)
+        rc, out, err = run_cli(monkeypatch, capsys, "build", str(src),
+                               "--library", "shared", "-o", str(tmp_path / "libm"))
+        assert rc == 0, out + err
+        assert sorted(p.name for p in tmp_path.glob("libm*")) == [f"libm{ext}"]
+
+    @pytest.mark.parametrize("name", ["app.so", "app.dylib"])
+    def test_multi_module_shared_output_is_used_as_given(self, monkeypatch, capsys,
+                                                         tmp_path, name):
+        (tmp_path / "mathy.slop").write_text(MATHY_MODULE)
+        src = tmp_path / "app.slop"
+        src.write_text(USES_MATHY_MODULE)
+        rc, out, err = run_cli(monkeypatch, capsys, "build", str(src),
+                               "--library", "shared", "-o", str(tmp_path / name))
+        assert rc == 0, out + err
+        assert {p.name for p in tmp_path.glob("app.*")} == {name, "app.slop"}
 
     def test_multi_module_output_keeps_given_suffix(self, monkeypatch, capsys, tmp_path):
         # The multi-module path had the same unguarded suffix (#304)

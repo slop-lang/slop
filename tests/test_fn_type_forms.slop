@@ -1,0 +1,57 @@
+;; The three spellings of a function type name one type (#129):
+;; (Fn (args) -> ret), (Fn (args) ret) and the nullary shorthand (Fn ret).
+;; Each takes a named function and a closure.
+(module main
+  (fn twice ((n Int))
+    (@intent "Double a number")
+    (@spec ((Int) -> Int))
+    (* 2 n))
+
+  (fn seven ()
+    (@intent "Seven")
+    (@spec (() -> Int))
+    7)
+
+  (fn call-arrow ((f (Fn (Int) -> Int)) (n Int))
+    (@intent "Call through the arrow form")
+    (@spec (((Fn (Int) -> Int) Int) -> Int))
+    (f n))
+
+  (fn call-plain ((f (Fn (Int) Int)) (n Int))
+    (@intent "Call through the form without an arrow")
+    (@spec (((Fn (Int) Int) Int) -> Int))
+    (f n))
+
+  (fn call-nullary-arrow ((f (Fn () -> Int)))
+    (@intent "Call a nullary function through the arrow form")
+    (@spec (((Fn () -> Int)) -> Int))
+    (f))
+
+  (fn call-nullary-plain ((f (Fn () Int)))
+    (@intent "Call a nullary function through the form without an arrow")
+    (@spec (((Fn () Int)) -> Int))
+    (f))
+
+  (fn call-nullary-short ((f (Fn Int)))
+    (@intent "Call a nullary function through the shorthand")
+    (@spec (((Fn Int)) -> Int))
+    (f))
+
+  (fn main ()
+    (@intent "Every spelling takes a named function and a closure")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((k 1)
+            (mut failures 0))
+        (when (!= (call-arrow twice 1) 2) (set! failures (+ failures 1)))
+        (when (!= (call-plain twice 1) 2) (set! failures (+ failures 1)))
+        (when (!= (call-nullary-arrow seven) 7) (set! failures (+ failures 1)))
+        (when (!= (call-nullary-plain seven) 7) (set! failures (+ failures 1)))
+        (when (!= (call-nullary-short seven) 7) (set! failures (+ failures 1)))
+        (when (!= (call-arrow (fn ((x Int)) (@spec ((Int) -> Int)) (+ x k)) 1) 2)
+          (set! failures (+ failures 1)))
+        (when (!= (call-plain (fn ((x Int)) (@spec ((Int) -> Int)) (+ x k)) 1) 2)
+          (set! failures (+ failures 1)))
+        (when (!= (call-nullary-short (fn () (@spec (() -> Int)) (+ 6 k))) 7)
+          (set! failures (+ failures 1)))
+        failures))))

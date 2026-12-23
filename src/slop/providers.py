@@ -230,7 +230,7 @@ class InteractiveProvider(Provider):
             # Fallback: write to temp file if pyperclip not available
             from pathlib import Path
             request_file = Path(".slop-hole-request")
-            request_file.write_text(prompt)
+            request_file.write_text(prompt, encoding='utf-8')
             print(f"\n→ Prompt written to {request_file} ({len(prompt)} chars)")
             print(f"  Copy contents to {self.command}")
 
@@ -242,7 +242,7 @@ class InteractiveProvider(Provider):
             from pathlib import Path
             path = Path(response).expanduser()
             if path.exists():
-                return path.read_text()
+                return path.read_text(encoding='utf-8')
             else:
                 print(f"  Warning: File not found: {path}")
                 return response
@@ -255,14 +255,14 @@ class InteractiveProvider(Provider):
         request_file = Path(".slop-hole-request")
         response_file = Path(".slop-hole-response")
 
-        request_file.write_text(prompt)
+        request_file.write_text(prompt, encoding='utf-8')
         print(f"\n→ Prompt written to {request_file}")
         print(f"  Write response to {response_file}")
 
         input(f"← Press Enter when {response_file} is ready: ")
 
         if response_file.exists():
-            return response_file.read_text()
+            return response_file.read_text(encoding='utf-8')
         else:
             raise RuntimeError(f"Response file not found: {response_file}")
 

@@ -232,10 +232,9 @@ Windows yet. To build SLOP's generated C inside another build, such as a Rust
 `-sys` crate, compile it with clang-cl or MinGW gcc against `slop_runtime.h`;
 it needs no pthreads library.
 
-`slop.cmd` sets `PYTHONUTF8=1`. Run the CLI some other way, through `uv run
-slop` or a pip-installed `slop`, and set it yourself: without it, Python reads
-the tools' UTF-8 output in the console code page and a build of non-ASCII
-source fails with a `'charmap' codec` error.
+The CLI reads and writes SLOP source, the tools' output and the generated C as
+UTF-8 however it is launched: `slop.cmd`, `uv run slop` or a pip-installed
+`slop`. `PYTHONUTF8` doesn't need to be set.
 
 ### Build from source
 
@@ -753,7 +752,7 @@ slop build mylib.slop --library shared -o libmylib
 ```
 
 This generates:
-- `libmylib.a` or `libmylib.so` - The compiled library
+- `libmylib.a`, or `libmylib.so` (`libmylib.dylib` on macOS) - The compiled library. An `-o` that already ends in the library's suffix (`.a` for a static library; `.so`, `.dylib` or `.dll` for a shared one) is used as given.
 - `slop_mylib.h` - Module header with type definitions and `#define` aliases for `:c-name` functions
 
 Functions without a `:c-name`, and every type, are named `<module>_<name>`

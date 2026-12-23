@@ -384,13 +384,13 @@ def load_skill_spec() -> str:
     # Load spec/LANGUAGE.md - complete language specification
     lang_path = spec_dir / "LANGUAGE.md"
     if lang_path.exists():
-        content = lang_path.read_text()
+        content = lang_path.read_text(encoding='utf-8')
 
     # Load spec/REFERENCE.md - quick reference for LLM code generation
     # Contains common mistakes, loop patterns, and idioms
     ref_path = spec_dir / "REFERENCE.md"
     if ref_path.exists():
-        content += "\n\n" + ref_path.read_text()
+        content += "\n\n" + ref_path.read_text(encoding='utf-8')
 
     _SKILL_SPEC = content.strip()
     return _SKILL_SPEC
@@ -419,7 +419,7 @@ def load_stdlib_signatures() -> str:
 
     for module_path in stdlib_modules:
         try:
-            content = module_path.read_text()
+            content = module_path.read_text(encoding='utf-8')
             ast = _native_parse(content)
 
             # Find module form to get exports
@@ -560,7 +560,7 @@ def load_example_patterns(max_examples: int = 3) -> str:
 
     for example_path in example_files:
         try:
-            content = example_path.read_text()
+            content = example_path.read_text(encoding='utf-8')
             sections.append(f"\n### {example_path.stem}\n")
             sections.append("```lisp\n")
             sections.append(content.strip())
@@ -1404,7 +1404,7 @@ def _try_native_checker(
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
+            encoding='utf-8',
             timeout=10
         )
 
