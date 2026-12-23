@@ -168,6 +168,8 @@ slop_string expr_get_match_branch_body(context_TranspileContext* ctx, slop_list_
 slop_string expr_transpile_body_forms(context_TranspileContext* ctx, slop_list_types_SExpr_ptr forms, int64_t start);
 slop_string expr_transpile_branch_body_with_binding(context_TranspileContext* ctx, types_SExpr* scrutinee, slop_list_types_SExpr_ptr branch_items, slop_string binding_name, slop_string inner_slop_type);
 void expr_unsupported_payload_literal(context_TranspileContext* ctx, types_SExpr* pattern);
+uint8_t expr_is_catch_all_arm(types_SExpr* arm);
+uint8_t expr_second_catch_all(context_TranspileContext* ctx, types_SExpr* arm, uint8_t has_else);
 uint8_t expr_match_has_wildcard_arm(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items);
 slop_string expr_unmatched_match_value(context_TranspileContext* ctx, slop_string result_type);
 uint8_t expr_match_needs_trap(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items, slop_string result_type);
