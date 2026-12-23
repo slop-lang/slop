@@ -36,7 +36,7 @@
                    ctx-set-current-fn-c-name ctx-clear-current-fn-c-name
                    ctx-add-error-at ctx-sexpr-line ctx-sexpr-col ctx-list-first-line ctx-list-first-col
                    ctx-type-id))
-  (import ctype (to-c-type to-c-name is-builtin-c-type is-int-type is-non-integer-range-base param-slop-type-string))
+  (import ctype (to-c-type to-c-name is-builtin-c-type is-int-type is-length-range-base param-slop-type-string))
   (import stmt (transpile-stmt))
   (import expr (transpile-expr resolve-type-alias escape-c-string
               ;; a lambda's parameters follow the same rules (#189)
@@ -848,7 +848,7 @@
                 (match (deref item)
                   ((sym sym)
                     ;; (String 1 .. 50) is a String, not an integer (#338)
-                    (when (and (== i 0) (is-non-integer-range-base (. sym name)))
+                    (when (and (== i 0) (is-length-range-base (. sym name)))
                       (set! int-base false))
                     (when (string-eq (. sym name) "..")
                       (set! found-dots true)))

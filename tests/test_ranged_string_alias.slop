@@ -1,19 +1,21 @@
 (module test-ranged-string-alias
-  (@intent "A named alias of a ranged String, Bytes or Float is the base type in C")
+  (@intent "A named alias of a ranged String or Bytes is the base type in C")
 
   ;; (type Name (String 1 .. 50)) was lowered as an integer range: a
   ;; `typedef uint8_t` picked from the bounds, with a SLOP_RANGE constructor.
-  ;; Every use of the alias as a string was then rejected by cc, and a Float
-  ;; alias was silently truncated to an integer. Only an integer range picks a
-  ;; C integer type; over any other base the range is not enforced, so the
-  ;; alias is the base type, as (type Name String) is (#338).
+  ;; Every use of the alias as a string was then rejected by cc. A String or
+  ;; Bytes range bounds a length and is not enforced, so the alias is the base
+  ;; type, as (type Name String) is (#338).
 
   (type Name (String 1 .. 50))
   (type Blob (Bytes 1 .. 16))
-  (type Frac (Float 0.0 .. 1.0))
-  (type Small (F32 0.0 .. 1.0))
   ;; An integer range alias keeps its range typedef
   (type Pct (Int 0 .. 100))
+  ;; So, for now, does a Float one. It is an integer typedef and truncates,
+  ;; which is a bug, but programs build and run with it: as a double their
+  ;; results change, and cc rejects the % the checker allows on one. That is
+  ;; not a change for a patch release, so this pins what it is today.
+  (type Level (Float 0 .. 100))
 
   (type Person (record (name Name) (age Int)))
   (type Tagged (union (named Name) (anon Int)))
@@ -43,10 +45,10 @@
     (@spec ((Blob) -> Int))
     (cast Int (. b len)))
 
-  (fn half ((f Frac))
-    (@intent "A ranged Float alias is a Float")
-    (@spec ((Frac) -> Float))
-    (/ f 2.0))
+  (fn level-rem ((l Level))
+    (@intent "% on a ranged Float alias, which builds only while the alias is an integer in C")
+    (@spec ((Level) -> Int))
+    (cast Int (% l 4)))
 
   (fn check-string-uses ()
     (@intent "Parameter, return, cast, field access and the string functions")
@@ -122,24 +124,22 @@
         fails)))
 
   (fn check-other-bases ()
-    (@intent "Bytes and Float aliases keep their base type; an Int alias stays a range")
+    (@intent "A Bytes alias is a Bytes; Int and Float aliases are lowered as they were")
     (@spec (() -> Int))
     (let ((mut fails 0)
           (text "abc")
           (b Blob (cast Blob (Bytes (. text data) 3 3)))
-          (f Frac (cast Frac 0.5))
-          (g Small (cast Small 0.25))
+          (l Level (cast Level 7))
           (pct Pct 40))
       (when (!= (blob-len b) 3)
         (set! fails (+ fails 1)))
-      ;; As a uint8_t, 0.5 was 0 and its half was 0.0
-      (when (< (half f) 0.2)
-        (set! fails (+ fails 1)))
-      (when (> (half f) 0.3)
-        (set! fails (+ fails 1)))
-      (when (< (cast Float g) 0.2)
-        (set! fails (+ fails 1)))
       (when (!= (+ (cast Int pct) 2) 42)
+        (set! fails (+ fails 1)))
+      (when (!= (level-rem l) 3)
+        (set! fails (+ fails 1)))
+      (when (!= (cast Int (sizeof Level)) 1)
+        (set! fails (+ fails 1)))
+      (when (!= (cast Int (/ l 2)) 3)
         (set! fails (+ fails 1)))
       fails))
 

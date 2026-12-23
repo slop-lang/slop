@@ -18,7 +18,7 @@
     ;; The runtime ABI generated code is checked against
     runtime-abi)
 
-  (import types (SExpr SExprList SExprSymbol SExprString SExprNumber))
+  (import types (SExpr SExprList SExprSymbol SExprString SExprNumber range-expr-has-dots))
   (import context (TranspileContext context-new ctx-emit ctx-emit-header ctx-get-output ctx-get-header
                    ctx-indent ctx-dedent ctx-push-scope ctx-pop-scope
                    ctx-register-type ctx-register-func ctx-lookup-type ctx-lookup-func ctx-lookup-func-in-module ctx-find-import-entry ctx-find-type-binding ctx-find-own-type ctx-c-name-home ctx-module-defines-types ctx-lookup-type-in-module ctx-type-name-exists ctx-set-pos ctx-current-module-name ctx-add-error-at ctx-sexpr-line ctx-sexpr-col ctx-set-module ctx-get-module ctx-set-prefixing ctx-prefixing-enabled ctx-prefix-type ctx-module-c-prefix ctx-type-id ctx-is-package-type
@@ -44,7 +44,7 @@
                    ctx-register-struct-key-type ctx-get-struct-key-types ctx-lookup-value-key-type
                    ctx-get-deferred-lambdas ctx-clear-deferred-lambdas
                    ctx-start-function-buffer ctx-stop-function-buffer ctx-flush-function-buffer))
-  (import ctype (to-c-type to-c-name is-builtin-c-type is-container-c-type is-non-integer-range-base param-slop-type-string))
+  (import ctype (to-c-type to-c-name is-builtin-c-type is-container-c-type is-length-range-base param-slop-type-string))
   (import emit (emit-standard-includes emit-include))
   (import defn (transpile-type transpile-function transpile-const is-const-form emit-forward-declaration
                 is-ffi-form is-ffi-struct-form transpile-ffi transpile-ffi-struct
@@ -234,7 +234,8 @@
                                     ((some head)
                                       (match (deref head)
                                         ((sym head-sym)
-                                          (when (is-non-integer-range-base (. head-sym name))
+                                          (when (and (is-length-range-base (. head-sym name))
+                                                     (range-expr-has-dots body-expr))
                                             (ctx-register-plain-type-alias ctx type-name (. head-sym name))))
                                         (else (do))))
                                     ((none) (do))))
@@ -2442,7 +2443,7 @@
                 (match (deref item)
                   ((sym sym)
                     ;; (String 1 .. 50) is a String, not an integer (#338)
-                    (when (and (== i 0) (is-non-integer-range-base (. sym name)))
+                    (when (and (== i 0) (is-length-range-base (. sym name)))
                       (set! int-base false))
                     (when (string-eq (. sym name) "..")
                       (set! found-dots true)))
