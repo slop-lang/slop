@@ -1,0 +1,94 @@
+(module test-some-list-value
+  (@intent "(some xs) on a List value declares the Option it names")
+
+  ;; (some xs) names its Option from the C type of xs: slop_option_list_int
+  ;; for a slop_list_int. The declaration was then written from the name
+  ;; alone, which no longer says slop_: SLOP_OPTION_DEFINE(list_int, ...),
+  ;; and cc rejected the list_int (#298). Nothing hid it unless the module
+  ;; also wrote (Option (List Int)) in an annotation, which declares the
+  ;; type first. So every function here builds an Option of a list type that
+  ;; no annotation in this module names, except the last, which checks that
+  ;; the inferred name is the one an annotation gives.
+
+  (type Point (record (x Int) (y Int)))
+  (type Bag (record (items (List I32))))
+
+  (fn check-match-scrutinee ()
+    (@intent "The issue's form: an inline (some xs) as a match scrutinee")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((xs (list-new arena Int)))
+        (list-push xs 4)
+        (list-push xs 5)
+        (match (some xs)
+          ((some ys) (if (== (list-len ys) 2) 0 1))
+          ((none) 1)))))
+
+  (fn check-let-initialiser ()
+    (@intent "A let-bound (some xs) of a (List String), matched afterwards")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((xs (list-new arena String)))
+        (list-push xs "a")
+        (let ((o (some xs)))
+          (match o
+            ((some ys)
+              (match (list-get ys 0)
+                ((some s) (if (string-eq s "a") 0 1))
+                ((none) 1)))
+            ((none) 1))))))
+
+  (fn first-x ((pts (List Point)))
+    (@intent "A list of records that arrives as a parameter")
+    (@spec (((List Point)) -> Int))
+    (match (some pts)
+      ((some ys)
+        (match (list-get ys 0)
+          ((some p) (. p x))
+          ((none) -1)))
+      ((none) -1)))
+
+  (fn check-list-of-records ()
+    (@intent "(some pts) where the element is a record")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((pts (list-new arena Point)))
+        (list-push pts (Point 7 8))
+        (if (== (first-x pts) 7) 0 1))))
+
+  (fn check-field-value ()
+    (@intent "(some (. b items)): the list is read from a record field")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((items (list-new arena I32)))
+        (list-push items (cast I32 3))
+        (let ((b (Bag items)))
+          (match (some (. b items))
+            ((some ys) (if (== (list-len ys) 1) 0 1))
+            ((none) 1))))))
+
+  (fn total ((o (Option (List Float))))
+    (@intent "An annotated (Option (List Float)), to receive an inferred one")
+    (@spec (((Option (List Float))) -> Int))
+    (match o
+      ((some ys) (cast Int (list-len ys)))
+      ((none) -1)))
+
+  (fn check-argument ()
+    (@intent "(some xs) as an argument has the type the parameter declares")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((xs (list-new arena Float)))
+        (list-push xs 1.5)
+        (if (== (total (some xs)) 1) 0 1))))
+
+  (fn main ()
+    (@intent "Entry point: non-zero exit if any Option of a list was wrong")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (set! fails (+ fails (check-match-scrutinee)))
+      (set! fails (+ fails (check-let-initialiser)))
+      (set! fails (+ fails (check-list-of-records)))
+      (set! fails (+ fails (check-field-value)))
+      (set! fails (+ fails (check-argument)))
+      fails)))
