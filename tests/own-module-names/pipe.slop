@@ -1,0 +1,25 @@
+;; The library functions of the same names, in the same build as wire's:
+;; thread's send and recv on a typed channel, strlib's parse-int. They come
+;; through hub, which re-exports them: a name bound to the library's function
+;; keeps the library's lowering, whichever module it was imported from. Sent
+;; with the Int channel's send, the Float would not come back.
+
+(module pipe
+  (export relay digits)
+  (import hub (chan-buffered send recv parse-int))
+
+  (fn relay ((arena Arena) (x Float))
+    (@intent "Pass x through a Float channel with thread's send and recv")
+    (@spec ((Arena Float) -> Float))
+    (let ((ch (chan-buffered Float arena 1)))
+      (send ch x)
+      (match (recv ch)
+        ((ok v) v)
+        ((error _) -1.0))))
+
+  (fn digits ((s String))
+    (@intent "Read an Int with strlib's parse-int, or -1")
+    (@spec ((String) -> Int))
+    (match (parse-int s)
+      ((ok n) n)
+      ((error _) -1))))

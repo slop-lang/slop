@@ -1,0 +1,7 @@
+;; Passes thread's and strlib's functions on under their own names. What
+;; pipe imports from here is still thread's send and strlib's parse-int.
+
+(module hub
+  (export chan-buffered send recv parse-int)
+  (import thread (chan-buffered send recv))
+  (import strlib (parse-int)))

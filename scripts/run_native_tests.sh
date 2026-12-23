@@ -542,6 +542,20 @@ run_lib_test "$REPO_ROOT/tests/import-resolution/main.slop" "import-resolution" 
 run_lib_test "$REPO_ROOT/tests/import-resolution/main_swapped.slop" "import-resolution-swapped" \
     -I "$REPO_ROOT/tests/import-resolution"
 
+# The names the transpiler lowers to strlib's and thread's functions resolve
+# the same way (#207, #312): main imports send, recv and parse-int from wire,
+# and pipe, in the same build, imports thread's and strlib's through a module
+# that re-exports them, on a Float channel, which only thread's lowering gets
+# right. Before, main's calls were emitted as thread_send, thread_recv and
+# strlib_parse_int.
+# tests/test_own_module_names.slop covers a module's own definitions of the
+# names. sockets.slop covers its own FFI declarations: libc's recv and send on
+# a socket pair, which were emitted as thread_recv(fd) and thread_send(fd, buf).
+# It is here and not in tests/*.slop because the Windows run builds those.
+run_lib_test "$REPO_ROOT/tests/own-module-names/main.slop" "own-module-names-imported" \
+    -I "$REPO_ROOT/tests/own-module-names"
+run_lib_test "$REPO_ROOT/tests/own-module-names/sockets.slop" "own-module-names-ffi"
+
 # A type name resolves the same way (#174): alpha and beta each define Pt,
 # delta and epsilon each define Scores. Before, the transpiler used the Pt
 # registered last in the build, and looked fields up by bare name, so

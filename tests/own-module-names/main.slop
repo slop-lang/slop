@@ -1,0 +1,32 @@
+;; send, recv and parse-int are lowered by name to thread's and strlib's
+;; functions. A module that imports those names from somewhere else calls
+;; what it imported (#207, #312), and a module that imports the library's,
+;; here through a re-export, still gets the library's, in the same build.
+;; pipe is imported last so thread's and strlib's functions are the most
+;; recently registered.
+
+(module main
+  (import wire (send recv parse-int))
+  (import pipe (relay digits))
+
+  (fn check ((name String) (ok Bool))
+    (@intent "Report one check, returning 1 if it failed")
+    (@spec ((String Bool) -> Int))
+    (if ok
+      (do (print name) (println ": PASS") 0)
+      (do (print name) (println ": FAIL") 1)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (with-arena 65536
+      (let ((sign (recv 1))
+            (failures (+ (check "imported send is wire's" (== (send 7 "seven" 3) 26))
+                      (+ (check "imported recv is wire's" (string-eq sign "positive"))
+                      (+ (check "imported parse-int is wire's" (== (parse-int 41) 42))
+                      (+ (check "pipe's send and recv are thread's" (== (relay arena 2.5) 2.5))
+                         (check "pipe's parse-int is strlib's" (== (digits "12") 12))))))))
+        (println "")
+        (if (== failures 0)
+          (do (println "All tests passed!") 0)
+          (do (println "test(s) failed") 1))))))

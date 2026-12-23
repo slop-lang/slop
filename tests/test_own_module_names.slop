@@ -1,0 +1,195 @@
+;; ============================================================
+;; Test: a module's own functions named like strlib's and thread's
+;;
+;; parse-int and parse-float are lowered to strlib's functions without an
+;; import, and send, recv, spawn and spawn-closure to thread's. A call
+;; resolves within the calling module first, so a module that defines these
+;; names itself calls its own functions (#207, #312). Each one here returns a
+;; type the library function of the name does not, and is called where the
+;; transpiler has to know that type: a let binding, (some ...), list-push,
+;; field access, match.
+;;
+;; main returns the number of failed checks.
+;; ============================================================
+
+(module test-own-module-names
+
+  (type Reply (record
+    (code Int)
+    (text String)))
+
+  ;; strlib's parse-int returns (Result Int ParseError)
+  (fn parse-int ((n Int))
+    (@intent "Add one: an Int where strlib's parse-int gives a Result")
+    (@spec ((Int) -> Int))
+    (+ n 1))
+
+  ;; strlib's parse-float returns (Result Float ParseError)
+  (fn parse-float ((x Float))
+    (@intent "Double a positive number: an Option where strlib's parse-float gives a Result")
+    (@spec ((Float) -> (Option Float)))
+    (if (> x 0.0)
+      (some (* x 2.0))
+      (none)))
+
+  ;; thread's join returns the thread's result
+  (fn join ((a Float) (b Float))
+    (@intent "Add two numbers: a Float where thread's join gives a thread's result")
+    (@spec ((Float Float) -> Float))
+    (+ a b))
+
+  ;; thread's send takes a channel and a value and returns (Result Unit ChanError)
+  (fn send ((code Int) (text String) (scale Int))
+    (@intent "Build a reply: a record, from three arguments, where thread's send takes two")
+    (@spec ((Int String Int) -> Reply))
+    (Reply (* code scale) text))
+
+  ;; thread's recv takes a channel and returns (Result T ChanError)
+  (fn recv ((n Int))
+    (@intent "Name a number's sign: a String where thread's recv gives a Result")
+    (@spec ((Int) -> String))
+    (if (> n 0) "positive" "other"))
+
+  ;; thread's spawn takes an arena and a function and returns a thread
+  (fn spawn ((n Int))
+    (@intent "Name a count: a String, from one argument, where thread's spawn takes two")
+    (@spec ((Int) -> String))
+    (if (== n 1) "one" "many"))
+
+  ;; thread's spawn-closure starts a thread, so the closure it is given may
+  ;; not capture a mut local; this one calls it before returning
+  (fn spawn-closure ((f (Fn () Int)) (n Int))
+    (@intent "Call f and add n: no thread, so f may capture a mut local")
+    (@spec (((Fn () Int) Int) -> Int))
+    (+ (f) n))
+
+  (fn wrap-join ((a Float) (b Float))
+    (@intent "Wrap the module's join in an Option, typed by the return type")
+    (@spec ((Float Float) -> (Option Float)))
+    (some (join a b)))
+
+  (fn check-let-bindings ()
+    (@intent "Bind each call in a let, immutable and mutable")
+    (@spec (() -> Int))
+    (let ((mut failures 0)
+          (a (parse-int 41))
+          (c (join 1.25 2.5))
+          (d (send 7 "seven" 3))
+          (e (recv 3))
+          (s (spawn 1))
+          (mut m (join 0.5 0.5))
+          (mut t (recv 0)))
+      (set! m (+ m (join 1.0 1.5)))
+      (set! t (recv 9))
+      (when (!= a 42) (set! failures (+ failures 1)))
+      (when (!= c 3.75) (set! failures (+ failures 1)))
+      (when (!= (. d code) 21) (set! failures (+ failures 1)))
+      (when (not (string-eq (. d text) "seven")) (set! failures (+ failures 1)))
+      (when (not (string-eq e "positive")) (set! failures (+ failures 1)))
+      (when (not (string-eq s "one")) (set! failures (+ failures 1)))
+      (when (!= m 3.5) (set! failures (+ failures 1)))
+      (when (not (string-eq t "positive")) (set! failures (+ failures 1)))
+      failures))
+
+  (fn check-options ()
+    (@intent "Wrap each call in (some ...) and match on it")
+    (@spec (() -> Int))
+    (let ((mut failures 0)
+          (opt-join (some (join 1.0 1.5)))
+          (opt-recv (some (recv 1)))
+          (opt-parse (some (parse-int 1))))
+      (match opt-join
+        ((some v) (when (!= v 2.5) (set! failures (+ failures 1))))
+        ((none) (set! failures (+ failures 1))))
+      (match opt-recv
+        ((some v) (when (not (string-eq v "positive")) (set! failures (+ failures 1))))
+        ((none) (set! failures (+ failures 1))))
+      (match opt-parse
+        ((some v) (when (!= v 2) (set! failures (+ failures 1))))
+        ((none) (set! failures (+ failures 1))))
+      (match (some (spawn 2))
+        ((some v) (when (not (string-eq v "many")) (set! failures (+ failures 1))))
+        ((none) (set! failures (+ failures 1))))
+      (match (wrap-join 0.25 0.5)
+        ((some v) (when (!= v 0.75) (set! failures (+ failures 1))))
+        ((none) (set! failures (+ failures 1))))
+      failures))
+
+  (fn check-lists ()
+    (@intent "Push each call's result onto a list of its type")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut failures 0)
+            (floats (list-new arena Float))
+            (strings (list-new arena String))
+            (ints (list-new arena Int))
+            (replies (list-new arena Reply)))
+        (list-push floats (join 0.5 0.25))
+        (list-push strings (recv 0))
+        (list-push strings (spawn 1))
+        (list-push ints (parse-int 9))
+        (list-push replies (send 2 "two" 5))
+        (match (list-get floats 0)
+          ((some v) (when (!= v 0.75) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        (match (list-get strings 0)
+          ((some v) (when (not (string-eq v "other")) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        (match (list-get strings 1)
+          ((some v) (when (not (string-eq v "one")) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        (match (list-get ints 0)
+          ((some v) (when (!= v 10) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        (match (list-get replies 0)
+          ((some v) (when (!= (. v code) 10) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        failures)))
+
+  (fn check-field-access ()
+    (@intent "Read a field straight off the module's send")
+    (@spec (() -> Int))
+    (let ((mut failures 0))
+      (when (!= (. (send 9 "nine" 2) code) 18) (set! failures (+ failures 1)))
+      (when (not (string-eq (. (send 9 "nine" 2) text) "nine")) (set! failures (+ failures 1)))
+      (when (!= (string-len (. (send 1 "four" 1) text)) 4) (set! failures (+ failures 1)))
+      failures))
+
+  (fn check-match ()
+    (@intent "Match on the module's parse-float, an Option, and use calls as operands")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((mut failures 0))
+        (match (parse-float 1.5)
+          ((some v) (when (!= v 3.0) (set! failures (+ failures 1))))
+          ((none) (set! failures (+ failures 1))))
+        (match (parse-float -1.0)
+          ((some v) (set! failures (+ failures 1)))
+          ((none) (do)))
+        (when (!= (+ (join 1.0 2.0) (join 3.0 4.0)) 10.0) (set! failures (+ failures 1)))
+        (when (!= (parse-int (parse-int 1)) 3) (set! failures (+ failures 1)))
+        (when (!= (string-len (recv 1)) 8) (set! failures (+ failures 1)))
+        (when (not (string-eq (string-concat arena (recv 0) (spawn 3)) "othermany"))
+          (set! failures (+ failures 1)))
+        (when (not (string-eq (if (> (join 1.0 1.0) 1.5) (recv 1) (recv 0)) "positive"))
+          (set! failures (+ failures 1)))
+        failures)))
+
+  (fn check-closure ()
+    (@intent "Pass the module's spawn-closure a closure over a mut local")
+    (@spec (() -> Int))
+    (let ((mut failures 0)
+          (mut counter 5))
+      (set! counter (+ counter 1))
+      (when (!= (spawn-closure (fn () (+ counter 1)) 10) 17) (set! failures (+ failures 1)))
+      failures))
+
+  (fn main ()
+    (@intent "Count the failed checks")
+    (@spec (() -> Int))
+    (+ (check-let-bindings)
+       (+ (check-options)
+          (+ (check-lists)
+             (+ (check-field-access)
+                (+ (check-match)
+                   (check-closure))))))))

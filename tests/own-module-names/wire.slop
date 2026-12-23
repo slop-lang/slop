@@ -1,0 +1,23 @@
+;; send, recv and parse-int that have nothing to do with thread's or
+;; strlib's: other arguments, other result types. Only main imports them.
+
+(module wire
+  (export send recv parse-int)
+
+  (fn send ((code Int) (text String) (scale Int))
+    (@intent "Scale a code and add the length of its text")
+    (@spec ((Int String Int) -> Int))
+    (@pure)
+    (+ (* code scale) (cast Int (string-len text))))
+
+  (fn recv ((n Int))
+    (@intent "Name a number's sign")
+    (@spec ((Int) -> String))
+    (@pure)
+    (if (> n 0) "positive" "other"))
+
+  (fn parse-int ((n Int))
+    (@intent "Add one")
+    (@spec ((Int) -> Int))
+    (@pure)
+    (+ n 1)))
