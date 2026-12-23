@@ -21,7 +21,7 @@ void stmt_transpile_field_set(context_TranspileContext* ctx, slop_list_types_SEx
 void stmt_transpile_typed_field_set(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items);
 uint8_t stmt_is_deref_expr(types_SExpr* expr);
 types_SExpr* stmt_get_deref_inner(types_SExpr* expr);
-slop_string stmt_get_symbol_name(slop_arena* arena, types_SExpr* expr);
+slop_string stmt_get_symbol_name(context_TranspileContext* ctx, types_SExpr* expr);
 void stmt_transpile_do(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
 void stmt_transpile_with_arena(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
 void stmt_transpile_cond(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
@@ -906,47 +906,44 @@ uint8_t stmt_is_pointer_target(context_TranspileContext* ctx, types_SExpr* expr)
 
 void stmt_transpile_field_set(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items) {
     SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
-    {
-        __auto_type arena = (*ctx).arena;
-        __auto_type _mv_983 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-        if (_mv_983.has_value) {
-            __auto_type target_expr = _mv_983.value;
-            __auto_type _mv_984 = ({ __auto_type _lst = items; size_t _idx = (size_t)2; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_984.has_value) {
-                __auto_type field_expr = _mv_984.value;
-                __auto_type _mv_985 = ({ __auto_type _lst = items; size_t _idx = (size_t)3; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                if (_mv_985.has_value) {
-                    __auto_type value_expr = _mv_985.value;
-                    {
-                        __auto_type field_name = stmt_get_symbol_name(arena, field_expr);
-                        __auto_type value_c = expr_transpile_expr_narrowed(ctx, value_expr, SLOP_STR(""), expr_field_slop_type(ctx, target_expr, ({ __auto_type _mv = (*field_expr); slop_string _mr = {0}; switch (_mv.tag) { case types_SExpr_sym: { __auto_type fs = _mv.data.sym; _mr = fs.name; break; } default: { _mr = SLOP_STR(""); break; }  } _mr; })), SLOP_STR("assignment"));
-                        if (stmt_is_deref_expr(target_expr)) {
-                            {
-                                __auto_type inner_expr = stmt_get_deref_inner(target_expr);
-                                __auto_type inner_c = expr_transpile_expr(ctx, inner_expr);
-                                context_ctx_emit(ctx, context_ctx_str(ctx, SLOP_STR("(*"), context_ctx_str(ctx, inner_c, context_ctx_str(ctx, SLOP_STR(")."), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";"))))))));
-                            }
-                        } else {
-                            {
-                                __auto_type target_c = expr_transpile_expr(ctx, target_expr);
-                                __auto_type is_ptr = stmt_is_pointer_target(ctx, target_expr);
-                                if (is_ptr) {
-                                    context_ctx_emit(ctx, context_ctx_str(ctx, target_c, context_ctx_str(ctx, SLOP_STR("->"), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";")))))));
-                                } else {
-                                    context_ctx_emit(ctx, context_ctx_str(ctx, target_c, context_ctx_str(ctx, SLOP_STR("."), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";")))))));
-                                }
+    __auto_type _mv_983 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+    if (_mv_983.has_value) {
+        __auto_type target_expr = _mv_983.value;
+        __auto_type _mv_984 = ({ __auto_type _lst = items; size_t _idx = (size_t)2; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+        if (_mv_984.has_value) {
+            __auto_type field_expr = _mv_984.value;
+            __auto_type _mv_985 = ({ __auto_type _lst = items; size_t _idx = (size_t)3; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_985.has_value) {
+                __auto_type value_expr = _mv_985.value;
+                {
+                    __auto_type field_name = stmt_get_symbol_name(ctx, field_expr);
+                    __auto_type value_c = expr_transpile_expr_narrowed(ctx, value_expr, SLOP_STR(""), expr_field_slop_type(ctx, target_expr, ({ __auto_type _mv = (*field_expr); slop_string _mr = {0}; switch (_mv.tag) { case types_SExpr_sym: { __auto_type fs = _mv.data.sym; _mr = fs.name; break; } default: { _mr = SLOP_STR(""); break; }  } _mr; })), SLOP_STR("assignment"));
+                    if (stmt_is_deref_expr(target_expr)) {
+                        {
+                            __auto_type inner_expr = stmt_get_deref_inner(target_expr);
+                            __auto_type inner_c = expr_transpile_expr(ctx, inner_expr);
+                            context_ctx_emit(ctx, context_ctx_str(ctx, SLOP_STR("(*"), context_ctx_str(ctx, inner_c, context_ctx_str(ctx, SLOP_STR(")."), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";"))))))));
+                        }
+                    } else {
+                        {
+                            __auto_type target_c = expr_transpile_expr(ctx, target_expr);
+                            __auto_type is_ptr = stmt_is_pointer_target(ctx, target_expr);
+                            if (is_ptr) {
+                                context_ctx_emit(ctx, context_ctx_str(ctx, target_c, context_ctx_str(ctx, SLOP_STR("->"), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";")))))));
+                            } else {
+                                context_ctx_emit(ctx, context_ctx_str(ctx, target_c, context_ctx_str(ctx, SLOP_STR("."), context_ctx_str(ctx, field_name, context_ctx_str(ctx, SLOP_STR(" = "), context_ctx_str(ctx, value_c, SLOP_STR(";")))))));
                             }
                         }
                     }
-                } else if (!_mv_985.has_value) {
-                    context_ctx_add_error_at(ctx, SLOP_STR("missing set! value"), context_ctx_sexpr_line(target_expr), context_ctx_sexpr_col(target_expr));
                 }
-            } else if (!_mv_984.has_value) {
-                context_ctx_add_error_at(ctx, SLOP_STR("missing set! field"), context_ctx_sexpr_line(target_expr), context_ctx_sexpr_col(target_expr));
+            } else if (!_mv_985.has_value) {
+                context_ctx_add_error_at(ctx, SLOP_STR("missing set! value"), context_ctx_sexpr_line(target_expr), context_ctx_sexpr_col(target_expr));
             }
-        } else if (!_mv_983.has_value) {
-            context_ctx_add_error_at(ctx, SLOP_STR("missing set! target"), context_ctx_list_first_line(items), context_ctx_list_first_col(items));
+        } else if (!_mv_984.has_value) {
+            context_ctx_add_error_at(ctx, SLOP_STR("missing set! field"), context_ctx_sexpr_line(target_expr), context_ctx_sexpr_col(target_expr));
         }
+    } else if (!_mv_983.has_value) {
+        context_ctx_add_error_at(ctx, SLOP_STR("missing set! target"), context_ctx_list_first_line(items), context_ctx_list_first_col(items));
     }
 }
 
@@ -967,7 +964,7 @@ void stmt_transpile_typed_field_set(context_TranspileContext* ctx, slop_list_typ
                     if (_mv_989.has_value) {
                         __auto_type value_expr = _mv_989.value;
                         {
-                            __auto_type field_name = stmt_get_symbol_name(arena, field_expr);
+                            __auto_type field_name = stmt_get_symbol_name(ctx, field_expr);
                             __auto_type c_type = ctype_to_c_type(arena, type_expr);
                             {
                                 __auto_type target_access = ((stmt_is_deref_expr(target_expr)) ? ({ __auto_type inner_expr = stmt_get_deref_inner(target_expr); __auto_type inner_c = expr_transpile_expr(ctx, inner_expr); context_ctx_str(ctx, SLOP_STR("(*"), context_ctx_str(ctx, inner_c, SLOP_STR(")."))); }) : ({ __auto_type target_c = expr_transpile_expr(ctx, target_expr); __auto_type is_ptr = stmt_is_pointer_target(ctx, target_expr); ((is_ptr) ? context_ctx_str(ctx, target_c, SLOP_STR("->")) : context_ctx_str(ctx, target_c, SLOP_STR("."))); }));
@@ -1076,17 +1073,19 @@ types_SExpr* stmt_get_deref_inner(types_SExpr* expr) {
     }
 }
 
-slop_string stmt_get_symbol_name(slop_arena* arena, types_SExpr* expr) {
+slop_string stmt_get_symbol_name(context_TranspileContext* ctx, types_SExpr* expr) {
+    SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
     SLOP_PRE(((expr != NULL)), "(!= expr nil)");
     __auto_type _mv_996 = (*expr);
     switch (_mv_996.tag) {
         case types_SExpr_sym:
         {
             __auto_type sym = _mv_996.data.sym;
-            return ctype_to_c_name(arena, sym.name);
+            return ctype_to_c_name((*ctx).arena, sym.name);
         }
         default: {
-            return SLOP_STR("/* unknown field */");
+            context_ctx_add_error_at(ctx, SLOP_STR("set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"), context_ctx_sexpr_line(expr), context_ctx_sexpr_col(expr));
+            return SLOP_STR("0");
         }
     }
 }

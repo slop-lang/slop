@@ -24,6 +24,7 @@ void match_emit_literal_case(context_TranspileContext* ctx, slop_string scrutine
 void match_transpile_union_match(context_TranspileContext* ctx, slop_string scrutinee_c, slop_string scrut_c_type, slop_list_types_SExpr_ptr patterns, slop_list_types_SExpr_ptr items, uint8_t is_return);
 void match_emit_union_case(context_TranspileContext* ctx, slop_string scrutinee_c, types_SExpr* pattern, slop_string tag, slop_string union_type_name, slop_list_types_SExpr_ptr branch_items, uint8_t is_return);
 void match_transpile_generic_match(context_TranspileContext* ctx, slop_string scrutinee_c, slop_list_types_SExpr_ptr items, uint8_t is_return);
+uint8_t match_arm_after_catch_all(context_TranspileContext* ctx, types_SExpr* arm, uint8_t has_else);
 void match_emit_match_fallthrough_trap(context_TranspileContext* ctx, uint8_t is_return, uint8_t has_else);
 void match_emit_else_branch(context_TranspileContext* ctx, slop_list_types_SExpr_ptr branch_items, uint8_t is_return, uint8_t first);
 void match_emit_branch_body(context_TranspileContext* ctx, slop_list_types_SExpr_ptr branch_items, uint8_t is_return);
@@ -445,7 +446,7 @@ void match_transpile_option_match(context_TranspileContext* ctx, slop_string scr
                         __auto_type branch_lst = _mv_794.data.lst;
                         {
                             __auto_type branch_items = branch_lst.items;
-                            if (((int64_t)((branch_items).len)) >= 2) {
+                            if ((((int64_t)((branch_items).len)) >= 2) && !(match_arm_after_catch_all(ctx, branch, has_else))) {
                                 __auto_type _mv_795 = ({ __auto_type _lst = branch_items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
                                 if (_mv_795.has_value) {
                                     __auto_type pattern = _mv_795.value;
@@ -551,7 +552,7 @@ void match_transpile_result_match(context_TranspileContext* ctx, slop_string scr
                         __auto_type branch_lst = _mv_798.data.lst;
                         {
                             __auto_type branch_items = branch_lst.items;
-                            if (((int64_t)((branch_items).len)) >= 2) {
+                            if ((((int64_t)((branch_items).len)) >= 2) && !(match_arm_after_catch_all(ctx, branch, has_else))) {
                                 __auto_type _mv_799 = ({ __auto_type _lst = branch_items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
                                 if (_mv_799.has_value) {
                                     __auto_type pattern = _mv_799.value;
@@ -764,7 +765,7 @@ void match_transpile_literal_match(context_TranspileContext* ctx, slop_string sc
                         __auto_type branch_lst = _mv_807.data.lst;
                         {
                             __auto_type branch_items = branch_lst.items;
-                            if (((int64_t)((branch_items).len)) >= 2) {
+                            if ((((int64_t)((branch_items).len)) >= 2) && !(match_arm_after_catch_all(ctx, branch, has_else))) {
                                 __auto_type _mv_808 = ({ __auto_type _lst = branch_items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
                                 if (_mv_808.has_value) {
                                     __auto_type pattern = _mv_808.value;
@@ -983,6 +984,15 @@ void match_emit_union_case(context_TranspileContext* ctx, slop_string scrutinee_
 void match_transpile_generic_match(context_TranspileContext* ctx, slop_string scrutinee_c, slop_list_types_SExpr_ptr items, uint8_t is_return) {
     SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
     match_transpile_literal_match(ctx, scrutinee_c, items, is_return);
+}
+
+uint8_t match_arm_after_catch_all(context_TranspileContext* ctx, types_SExpr* arm, uint8_t has_else) {
+    SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
+    SLOP_PRE(((arm != NULL)), "(!= arm nil)");
+    if (has_else) {
+        context_ctx_add_error_at(ctx, SLOP_STR("an arm after a catch-all (_ or else) can never match"), context_ctx_sexpr_line(arm), context_ctx_sexpr_col(arm));
+    }
+    return has_else;
 }
 
 void match_emit_match_fallthrough_trap(context_TranspileContext* ctx, uint8_t is_return, uint8_t has_else) {
@@ -1995,7 +2005,8 @@ slop_string match_get_field_name_inline(context_TranspileContext* ctx, types_SEx
                 return ctype_to_c_name(arena, sym.name);
             }
             default: {
-                return SLOP_STR("/* unknown field */");
+                context_ctx_add_error_at(ctx, SLOP_STR("set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"), context_ctx_sexpr_line(expr), context_ctx_sexpr_col(expr));
+                return SLOP_STR("0");
             }
         }
     }
@@ -2951,7 +2962,7 @@ void match_transpile_union_match_with_literals(context_TranspileContext* ctx, sl
                         __auto_type branch_lst = _mv_924.data.lst;
                         {
                             __auto_type branch_items = branch_lst.items;
-                            if (((int64_t)((branch_items).len)) >= 2) {
+                            if ((((int64_t)((branch_items).len)) >= 2) && !(match_arm_after_catch_all(ctx, branch, has_else))) {
                                 __auto_type _mv_925 = ({ __auto_type _lst = branch_items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
                                 if (_mv_925.has_value) {
                                     __auto_type pattern = _mv_925.value;

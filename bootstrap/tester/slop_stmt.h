@@ -48,7 +48,7 @@ void stmt_transpile_field_set(context_TranspileContext* ctx, slop_list_types_SEx
 void stmt_transpile_typed_field_set(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items);
 uint8_t stmt_is_deref_expr(types_SExpr* expr);
 types_SExpr* stmt_get_deref_inner(types_SExpr* expr);
-slop_string stmt_get_symbol_name(slop_arena* arena, types_SExpr* expr);
+slop_string stmt_get_symbol_name(context_TranspileContext* ctx, types_SExpr* expr);
 void stmt_transpile_do(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
 void stmt_transpile_with_arena(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
 void stmt_transpile_cond(context_TranspileContext* ctx, types_SExpr* expr, uint8_t is_return);
