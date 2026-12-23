@@ -3108,6 +3108,31 @@
                     ;; Non-symbol field - return unit
                     (_ (env-get-unit-type env)))))))))))
 
+  (fn bytes-field-type ((env (Ptr TypeEnv)) (obj-type (Ptr ResolvedType)) (field-name String))
+    (@intent "The type of a field of the builtin Bytes; none for any other type or field")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) String) -> (Option (Ptr ResolvedType))))
+    (@pre (!= env nil))
+    (@pre (!= obj-type nil))
+    ;; Bytes is the runtime's slop_bytes, { data: (Ptr U8), len, cap } in
+    ;; spec/LANGUAGE.md, and not a record the checker holds, so its fields are
+    ;; named here, as String's are in check-field-exists. Without them every
+    ;; checked (. b len) was an error; the ones in lib/std only passed because
+    ;; they sit inside a cast, whose operand is not reported on.
+    ;; A type a module defines under the name Bytes is that module's own: the
+    ;; builtin is the rk-primitive with no module.
+    (if (and (string-eq (. (deref obj-type) name) "Bytes")
+             (== (. (deref obj-type) kind) 'rk-primitive)
+             (match (. (deref obj-type) module-name)
+               ((some _) false)
+               ((none) true)))
+      (cond
+        ((or (string-eq field-name "len") (string-eq field-name "cap"))
+          (some (env-get-int-type env)))
+        ((string-eq field-name "data")
+          (some (env-make-ptr-type env (resolve-simple-type env "U8"))))
+        (else (none)))
+      (none)))
+
   (fn check-field-exists ((env (Ptr TypeEnv)) (obj-type (Ptr ResolvedType))
                            (field-name String) (line Int) (col Int))
     (@intent "Check if field exists on type, emit error if not")
@@ -3148,6 +3173,11 @@
               ((string-eq field-name "data") (env-get-int-type env))  ;; char* as int for pointer
               ((string-eq field-name "len") (env-get-int-type env))
               (else (env-get-unknown-type env)))
+            ;; Bytes's own len, cap and data; any other field of it is the
+            ;; error below (#392)
+            (match (bytes-field-type env obj-type field-name)
+              ((some bytes-field) bytes-field)
+              ((none)
             ;; Allow Unknown type field access
             (if (string-eq type-name "Unknown")
               (env-get-unknown-type env)
@@ -3167,7 +3197,7 @@
                                  (string-concat arena "' on non-record type '"
                                    (string-concat arena type-name "'"))))))
                     (env-add-error env msg line col)
-                    (env-get-unknown-type env)))))))))))
+                    (env-get-unknown-type env)))))))))))))
 
   (fn infer-cond-expr ((env (Ptr TypeEnv)) (expr (Ptr SExpr)) (lst SExprList))
     (@intent "Infer type of cond expression, checking branch types")
