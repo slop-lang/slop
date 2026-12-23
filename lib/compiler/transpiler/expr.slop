@@ -1181,6 +1181,34 @@
           ;; Fall back to just the variant name
           (to-c-name arena variant-name)))))
 
+  (fn is-empty-do ((expr (Ptr SExpr)))
+    (@intent "Whether an expression is the empty sequence (do)")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (and (== (list-len (. lst items)) 1)
+             (match (list-get (. lst items) 0)
+               ((some head)
+                 (match (deref head)
+                   ((sym sym) (string-eq (. sym name) "do"))
+                   (else false)))
+               ((none) false))))
+      (else false)))
+
+  (fn transpile-result-payload ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)))
+    (@intent "Transpile the value an ok or error wraps; an empty (do) is the unit value")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+    (@pre {ctx != nil})
+    (@pre {val-expr != nil})
+    ;; (do) lowers to a void statement expression. That is right wherever its
+    ;; value is discarded, but a payload is stored: (ok (do)) initialised the
+    ;; uint8_t a Unit is held as from a void, and cc rejected it. An empty
+    ;; (do) is the same value as `unit`, so it is lowered as `unit` is (#301).
+    (if (is-empty-do val-expr)
+      (transpile-symbol ctx "unit")
+      (transpile-expr ctx val-expr)))
+
   (fn transpile-ok ((ctx (Ptr TranspileContext)) (value-c String))
     (@intent "Transpile ok result construction")
     (@spec (((Ptr TranspileContext) String) -> String))
@@ -3238,7 +3266,7 @@
                     ((and (string-eq op "ok") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-expr ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr)))
                             (transpile-ok ctx val-c)))
                         ((none)
                           (do
@@ -3248,7 +3276,7 @@
                     ((and (string-eq op "error") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-expr ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr)))
                             (transpile-error ctx val-c)))
                         ((none)
                           (do
