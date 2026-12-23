@@ -1202,18 +1202,26 @@
         ((is-bitwise-op op)
           (infer-arith-expr env op items line col))
 
-        ;; (min a b) / (max a b) - transpiler intrinsics (a ternary, emitted
-        ;; ahead of any function lookup), so typed as their first operand
+        ;; (min a b ...) / (max a b ...) - transpiler intrinsics (ternaries,
+        ;; emitted ahead of any function lookup), so typed as their first operand
         ((or (string-eq op "min") (string-eq op "max"))
           (let ((a-type (match (list-get items 1)
                           ((some a-expr) (infer-expr env a-expr))
                           ((none) (env-get-unknown-type env))))
                 (b-type (match (list-get items 2)
                           ((some b-expr) (infer-expr env b-expr))
-                          ((none) a-type))))
-            (infer-body-exprs env expr 3)
-            ;; Either operand may be the answer, so the bounds are both of theirs
-            (join-ranges env a-type b-type)))
+                          ((none) a-type)))
+                ;; Either operand may be the answer, so the bounds are both of theirs
+                (mut result (join-ranges env a-type b-type)))
+            ;; And so may any operand after the second (#349). The transpiler
+            ;; drops a range check the bounds here prove, so bounds that left
+            ;; an operand out would let its value into a range type unchecked.
+            (for (i 3 len)
+              (match (list-get items i)
+                ((some operand)
+                  (set! result (join-ranges env result (infer-expr env operand))))
+                ((none) (do))))
+            result))
 
         ;; (deref ptr-expr) - dereference pointer, returns inner type
         ((string-eq op "deref")

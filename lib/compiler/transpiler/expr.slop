@@ -54,7 +54,7 @@
                    ctx-visible-arena-vars
                    ctx-add-error ctx-add-error-at ctx-strict-unknown-symbols
                    ctx-sexpr-line ctx-sexpr-col ctx-list-first-line ctx-list-first-col
-                   ctx-gensym ctx-add-deferred-lambda ctx-emit ctx-indent ctx-dedent ctx-get-output
+                   ctx-gensym ctx-in-const-value ctx-add-deferred-lambda ctx-emit ctx-indent ctx-dedent ctx-get-output
                    LastLambdaInfo ctx-set-last-lambda-info ctx-get-last-lambda-info ctx-clear-last-lambda-info
                    ctx-set-closure-arena ctx-take-closure-arena
                    ctx-add-warning ctx-add-warning-at ctx-warn-fallback ctx-has-trampoline ctx-add-trampoline ctx-skip-trampoline-generation
@@ -3530,6 +3530,104 @@
               (ctx-add-error-at ctx "empty list" (ctx-list-first-line items) (ctx-list-first-col items))
               "0"))))))
 
+  (fn min-max-operand-plain ((expr (Ptr SExpr)))
+    (@intent "Whether a min/max operand can be named twice in the C: a number, a name, or a field of one")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    ;; Reading one of these again runs nothing and gives the same value
+    (match (deref expr)
+      ((num n) true)
+      ((sym s) true)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (== (list-len items) 3)
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym s)
+                    (if (string-eq (. s name) ".")
+                      (match (list-get items 1)
+                        ((some target) (min-max-operand-plain target))
+                        ((none) false))
+                      false))
+                  (else false)))
+              ((none) false))
+            false)))
+      (else false)))
+
+  (fn transpile-min-max ((ctx (Ptr TranspileContext)) (fn-name String) (items (List (Ptr SExpr))))
+    (@intent "Lower (min a b ...) / (max a b ...) over every operand, each evaluated once")
+    (@spec (((Ptr TranspileContext) String (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; A left fold of the two-operand form: (min a b c) is (min (min a b) c).
+    ;; Each step is the C ternary x < y ? x : y, so the value and the C type
+    ;; (the usual arithmetic conversions of the pair) are the ones nesting the
+    ;; two-operand form gives. Only the first two operands used to be read,
+    ;; and the rest were dropped (#349).
+    ;;
+    ;; The bare ternary names the chosen operand twice, and so ran it twice.
+    ;; When any operand is more than a number, a name or a field of one, every
+    ;; operand is bound to a temporary first: each is evaluated once, in the
+    ;; order written. The result of each step but the last is bound too.
+    ;;   ({ __auto_type _mm_0 = (f()); __auto_type _mm_1 = (b);
+    ;;      __auto_type _mm_2 = _mm_0 < _mm_1 ? _mm_0 : _mm_1;
+    ;;      __auto_type _mm_3 = (c); (_mm_2 < _mm_3 ? _mm_2 : _mm_3); })
+    ;; __auto_type gives a temporary its operand's own type, and no temporary
+    ;; is assigned to, so each ternary sees the types the bare one did.
+    ;;
+    ;; Operands that are all plain are named where they are used, so two of
+    ;; them give the C they always did: ((a) < (b) ? (a) : (b))
+    ;;
+    ;; A const's value lands in a #define or a file-scope initialiser, where C
+    ;; allows no statement expression. Nothing is bound there: the ternaries
+    ;; nest as plain expressions.
+    (let ((arena (. (deref ctx) arena))
+          (len (cast Int (list-len items)))
+          (cmp (if (string-eq fn-name "min") " < " " > "))
+          (in-const (ctx-in-const-value ctx))
+          (mut all-plain true)
+          (mut decls "")
+          (mut acc ""))
+      (if (< len 3)
+        (do
+          (ctx-add-error-at ctx (ctx-str ctx fn-name ": need at least 2 arguments")
+                            (ctx-list-first-line items) (ctx-list-first-col items))
+          "0")
+        (do
+          (for (i 1 len)
+            (match (list-get items i)
+              ((some operand)
+                (when (not (min-max-operand-plain operand))
+                  (set! all-plain false)))
+              ((none) (do))))
+          (for (i 1 len)
+            (match (list-get items i)
+              ((some operand)
+                (let ((operand-c (transpile-expr ctx operand))
+                      (bind (and (not in-const) (not all-plain)))
+                      (ref (if bind
+                             (ctx-gensym ctx "_mm")
+                             (string-build arena (list String "(" operand-c ")")))))
+                  (when bind
+                    (set! decls (string-build arena
+                                  (list String decls "__auto_type " ref " = (" operand-c "); "))))
+                  (cond
+                    ((== i 1) (set! acc ref))
+                    ;; The last step is the value; in a const every step nests
+                    ((or in-const (== i (- len 1)))
+                      (set! acc (string-build arena
+                                  (list String "(" acc cmp ref " ? " acc " : " ref ")"))))
+                    (else
+                      (let ((folded (ctx-gensym ctx "_mm")))
+                        (set! decls (string-build arena
+                                      (list String decls "__auto_type " folded " = "
+                                            acc cmp ref " ? " acc " : " ref "; ")))
+                        (set! acc folded))))))
+              ((none) (do))))
+          (if (string-eq decls "")
+            acc
+            (string-build arena (list String "({ " decls acc "; })")))))))
+
   (fn transpile-fn-call ((ctx (Ptr TranspileContext)) (fn-name String) (items (List (Ptr SExpr))))
     (@intent "Transpile a function call with arguments")
     (@spec (((Ptr TranspileContext) String (List (Ptr SExpr))) -> String))
@@ -3563,64 +3661,9 @@
         ;; string-new: (string-new arena "literal") - string literal arg must be raw C string
         ((string-eq fn-name "string-new")
           (transpile-raw-string-fn-call ctx fn-name items))
-        ;; min: (min a b) -> ((a) < (b) ? (a) : (b))
-        ((string-eq fn-name "min")
-          (if (< len 3)
-            (do
-              (ctx-add-error-at ctx "min: need 2 arguments" (ctx-list-first-line items) (ctx-list-first-col items))
-              "0")
-            (match (list-get items 1)
-              ((some a-expr)
-                (match (list-get items 2)
-                  ((some b-expr)
-                    (let ((a-c (transpile-expr ctx a-expr))
-                          (b-c (transpile-expr ctx b-expr))
-                          (s1 (string-concat arena "((" a-c))
-                          (s2 (string-concat arena s1 ") < ("))
-                          (s3 (string-concat arena s2 b-c))
-                          (s4 (string-concat arena s3 ") ? ("))
-                          (s5 (string-concat arena s4 a-c))
-                          (s6 (string-concat arena s5 ") : ("))
-                          (s7 (string-concat arena s6 b-c))
-                          (s8 (string-concat arena s7 "))")))
-                      s8))
-                  ((none)
-                    (do
-                      (ctx-add-error-at ctx "min: missing second argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                      "0"))))
-              ((none)
-                (do
-                  (ctx-add-error-at ctx "min: missing first argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                  "0")))))
-        ;; max: (max a b) -> ((a) > (b) ? (a) : (b))
-        ((string-eq fn-name "max")
-          (if (< len 3)
-            (do
-              (ctx-add-error-at ctx "max: need 2 arguments" (ctx-list-first-line items) (ctx-list-first-col items))
-              "0")
-            (match (list-get items 1)
-              ((some a-expr)
-                (match (list-get items 2)
-                  ((some b-expr)
-                    (let ((a-c (transpile-expr ctx a-expr))
-                          (b-c (transpile-expr ctx b-expr))
-                          (s1 (string-concat arena "((" a-c))
-                          (s2 (string-concat arena s1 ") > ("))
-                          (s3 (string-concat arena s2 b-c))
-                          (s4 (string-concat arena s3 ") ? ("))
-                          (s5 (string-concat arena s4 a-c))
-                          (s6 (string-concat arena s5 ") : ("))
-                          (s7 (string-concat arena s6 b-c))
-                          (s8 (string-concat arena s7 "))")))
-                      s8))
-                  ((none)
-                    (do
-                      (ctx-add-error-at ctx "max: missing second argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                      "0"))))
-              ((none)
-                (do
-                  (ctx-add-error-at ctx "max: missing first argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                  "0")))))
+        ;; min / max: (min a b ...) -> every operand, each evaluated once
+        ((or (string-eq fn-name "min") (string-eq fn-name "max"))
+          (transpile-min-max ctx fn-name items))
         ;; spawn: special handling for closures
         ;; (spawn arena closure) -> inline thread creation with env
         ((string-eq fn-name "spawn")

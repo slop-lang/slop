@@ -1433,6 +1433,10 @@ class Z3Translator:
                 if op in ('+', '-', '*', '/', '%'):
                     return self._translate_arithmetic(expr)
 
+                # min / max: transpiler intrinsics, not calls
+                if op in ('min', 'max'):
+                    return self._translate_min_max(expr)
+
                 # Boolean operators
                 if op in ('and', 'or', 'not'):
                     return self._translate_boolean(expr)
@@ -1980,6 +1984,32 @@ class Z3Translator:
                 if isinstance(right, z3.ArithRef):
                     self.add_definedness_constraint(right != 0, expr)
                 result = result / right if op == '/' else result % right
+        return result
+
+    def _translate_min_max(self, expr: SList) -> Optional[z3.ExprRef]:
+        """Translate (min a b ...) / (max a b ...).
+
+        Every operand counts, folded from the left as the transpiler emits
+        it: (min a b c) is (min (min a b) c), and each step is the C ternary
+        x < y ? x : y (#349). The transpiler emits these ahead of any
+        function lookup, so they are never calls.
+        """
+        if len(expr) < 3:
+            return None
+
+        op = expr[0].name if isinstance(expr[0], Symbol) else None
+        if op not in ('min', 'max'):
+            return None
+
+        # Each operand is translated once, as it is evaluated once
+        operands = [self.translate_expr(e) for e in expr.items[1:]]
+        if any(o is None or not z3.is_arith(o) for o in operands):
+            return None
+
+        result = operands[0]
+        for right in operands[1:]:
+            keep = result < right if op == 'min' else result > right
+            result = z3.If(keep, result, right)
         return result
 
     def _translate_boolean(self, expr: SList) -> Optional[z3.BoolRef]:

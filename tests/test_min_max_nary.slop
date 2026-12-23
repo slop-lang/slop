@@ -1,0 +1,348 @@
+;; (min a b ...) and (max a b ...) take two or more operands (#349).
+;;
+;; Only the first two used to reach the C, so (min a b c) was the min of a and
+;; b: the program built and computed a different value than it said. And the
+;; ternary named the chosen operand twice, so an operand with a side effect ran
+;; twice. Every operand now counts, and each is evaluated exactly once, in the
+;; order written.
+
+(module test-min-max-nary
+  ;; An exported const takes another path: an Int is a #define in the header,
+  ;; and anything else an extern there with its value in the .c
+  (export main HIGHEST LOWEST-F)
+
+  ;; A const's value lands in a #define or a file-scope initialiser, where C
+  ;; allows no statement expression: these must still build
+  (const LOWEST Int (min 7 3 5))
+  (const HIGHEST Int (max 7 3 9 5))
+  (const LOWEST-F Float (min 2.5 1.5 3.5))
+  (const PAIR-F Float (max 1.5 2.5))
+
+  (type Small (Int 0 .. 10))
+  (type Pct (Int 0 .. 100))
+  (type Wide (Int 0 .. 100000))
+
+  (fn expect ((ok Bool) (name String))
+    (@intent "0 when ok, else 1 after naming the check that failed")
+    (@spec ((Bool String) -> Int))
+    (if ok
+      0
+      (do (print "FAIL: ")
+          (println name)
+          1)))
+
+  ;; ============================================================
+  ;; Every operand counts
+  ;; ============================================================
+
+  (fn min2 ((a Int) (b Int))
+    (@intent "min of two")
+    (@spec ((Int Int) -> Int))
+    (min a b))
+
+  (fn max2 ((a Int) (b Int))
+    (@intent "max of two")
+    (@spec ((Int Int) -> Int))
+    (max a b))
+
+  (fn min3 ((a Int) (b Int) (c Int))
+    (@intent "min of three")
+    (@spec ((Int Int Int) -> Int))
+    (min a b c))
+
+  (fn max3 ((a Int) (b Int) (c Int))
+    (@intent "max of three")
+    (@spec ((Int Int Int) -> Int))
+    (max a b c))
+
+  (fn min4 ((a Int) (b Int) (c Int) (d Int))
+    (@intent "min of four")
+    (@spec ((Int Int Int Int) -> Int))
+    (min a b c d))
+
+  (fn max4 ((a Int) (b Int) (c Int) (d Int))
+    (@intent "max of four")
+    (@spec ((Int Int Int Int) -> Int))
+    (max a b c d))
+
+  (fn min5 ((a Int) (b Int) (c Int) (d Int) (e Int))
+    (@intent "min of five")
+    (@spec ((Int Int Int Int Int) -> Int))
+    (min a b c d e))
+
+  (fn max5 ((a Int) (b Int) (c Int) (d Int) (e Int))
+    (@intent "max of five")
+    (@spec ((Int Int Int Int Int) -> Int))
+    (max a b c d e))
+
+  (fn test-two ()
+    (@intent "Two operands, the answer in each position")
+    (@spec (() -> Int))
+    (+ (expect (== (min2 3 7) 3) "min2 first")
+       (expect (== (min2 7 3) 3) "min2 last")
+       (expect (== (max2 7 3) 7) "max2 first")
+       (expect (== (max2 3 7) 7) "max2 last")
+       (expect (== (min2 4 4) 4) "min2 equal")
+       (expect (== (max2 -4 -9) -4) "max2 negative")))
+
+  (fn test-three ()
+    (@intent "Three operands, the answer in each position")
+    (@spec (() -> Int))
+    (+ (expect (== (min3 1 5 9) 1) "min3 first")
+       (expect (== (min3 5 1 9) 1) "min3 middle")
+       (expect (== (min3 5 9 1) 1) "min3 last")
+       (expect (== (max3 9 5 1) 9) "max3 first")
+       (expect (== (max3 5 9 1) 9) "max3 middle")
+       (expect (== (max3 1 5 9) 9) "max3 last")
+       (expect (== (min3 -1 -5 -9) -9) "min3 negative last")
+       (expect (== (max3 -9 -5 -1) -1) "max3 negative last")
+       (expect (== (min3 4 4 4) 4) "min3 equal")
+       (expect (== (max3 4 4 4) 4) "max3 equal")))
+
+  (fn test-four ()
+    (@intent "Four operands, the answer in each position")
+    (@spec (() -> Int))
+    (+ (expect (== (min4 1 5 9 7) 1) "min4 first")
+       (expect (== (min4 5 1 9 7) 1) "min4 second")
+       (expect (== (min4 5 9 1 7) 1) "min4 third")
+       (expect (== (min4 5 9 7 1) 1) "min4 last")
+       (expect (== (max4 9 5 1 7) 9) "max4 first")
+       (expect (== (max4 5 9 1 7) 9) "max4 second")
+       (expect (== (max4 5 1 9 7) 9) "max4 third")
+       (expect (== (max4 5 1 7 9) 9) "max4 last")))
+
+  (fn test-five ()
+    (@intent "Five operands, the answer in each position")
+    (@spec (() -> Int))
+    (+ (expect (== (min5 1 5 9 7 3) 1) "min5 first")
+       (expect (== (min5 5 1 9 7 3) 1) "min5 second")
+       (expect (== (min5 5 9 1 7 3) 1) "min5 third")
+       (expect (== (min5 5 9 7 1 3) 1) "min5 fourth")
+       (expect (== (min5 5 9 7 3 1) 1) "min5 last")
+       (expect (== (max5 9 5 1 7 3) 9) "max5 first")
+       (expect (== (max5 5 9 1 7 3) 9) "max5 second")
+       (expect (== (max5 5 1 9 7 3) 9) "max5 third")
+       (expect (== (max5 5 1 7 9 3) 9) "max5 fourth")
+       (expect (== (max5 5 1 7 3 9) 9) "max5 last")))
+
+  ;; ============================================================
+  ;; Operand types
+  ;; ============================================================
+
+  (fn min-widths ((a U8) (b I32) (c U64) (d Int))
+    (@intent "min across integer widths")
+    (@spec ((U8 I32 U64 Int) -> Int))
+    ;; The checker types min and max as their first operand, hence the cast
+    (cast Int (min a b c d)))
+
+  (fn max-widths ((a U8) (b I32) (c U64) (d Int))
+    (@intent "max across integer widths")
+    (@spec ((U8 I32 U64 Int) -> Int))
+    (cast Int (max a b c d)))
+
+  (fn min-ranged ((a Small) (b Pct) (c Wide))
+    (@intent "min across range types of different widths")
+    (@spec ((Small Pct Wide) -> Int))
+    (min a b c))
+
+  (fn max-ranged ((a Small) (b Pct) (c Wide))
+    (@intent "max across range types of different widths")
+    (@spec ((Small Pct Wide) -> Int))
+    (max a b c))
+
+  (fn low-pct ((a Pct) (b Pct) (c Pct))
+    (@intent "min of three values of one range type is in that range")
+    (@spec ((Pct Pct Pct) -> Pct))
+    (min a b c))
+
+  (fn fmin3 ((a Float) (b Float) (c Float))
+    (@intent "min of three floats")
+    (@spec ((Float Float Float) -> Float))
+    (min a b c))
+
+  (fn fmax4 ((a Float) (b Float) (c Float) (d Float))
+    (@intent "max of four floats")
+    (@spec ((Float Float Float Float) -> Float))
+    (max a b c d))
+
+  (fn test-widths ()
+    (@intent "Mixed widths: no operand is narrowed to another's type")
+    (@spec (() -> Int))
+    (+ (expect (== (min-widths 200 70000 5000000000 123456) 200) "min widths first")
+       (expect (== (min-widths 200 7 5000000000 123456) 7) "min widths second")
+       (expect (== (min-widths 200 70000 9 123456) 9) "min widths third")
+       (expect (== (min-widths 200 70000 5000000000 6) 6) "min widths last")
+       (expect (== (max-widths 250 7 9 8) 250) "max widths first")
+       (expect (== (max-widths 200 70000 9 8) 70000) "max widths second")
+       (expect (== (max-widths 200 70000 5000000000 123456) 5000000000) "max widths third")
+       (expect (== (max-widths 200 70000 9 4000000000000) 4000000000000) "max widths last")
+       (expect (== (min-ranged 5 50 70000) 5) "min ranged first")
+       (expect (== (min-ranged 9 3 70000) 3) "min ranged middle")
+       (expect (== (min-ranged 9 50 2) 2) "min ranged last")
+       (expect (== (max-ranged 10 7 3) 10) "max ranged first")
+       (expect (== (max-ranged 5 100 3) 100) "max ranged middle")
+       (expect (== (max-ranged 5 50 70000) 70000) "max ranged last")
+       (expect (== (cast Int (low-pct 90 30 60)) 30) "min of one range type")))
+
+  (fn test-float ()
+    (@intent "Float operands")
+    (@spec (() -> Int))
+    (+ (expect (== (fmin3 1.5 2.5 3.5) 1.5) "fmin3 first")
+       (expect (== (fmin3 2.5 1.5 3.5) 1.5) "fmin3 middle")
+       (expect (== (fmin3 3.5 2.5 1.5) 1.5) "fmin3 last")
+       (expect (== (fmax4 9.5 2.5 3.5 4.5) 9.5) "fmax4 first")
+       (expect (== (fmax4 1.5 2.5 9.5 4.5) 9.5) "fmax4 third")
+       (expect (== (fmax4 1.5 2.5 3.5 9.5) 9.5) "fmax4 last")
+       (expect (== (fmin3 -0.5 -2.5 -1.5) -2.5) "fmin3 negative")))
+
+  ;; ============================================================
+  ;; Nesting and position
+  ;; ============================================================
+
+  (fn clamp ((x Int) (lo Int) (hi Int))
+    (@intent "x held within lo .. hi")
+    (@spec ((Int Int Int) -> Int))
+    (max lo (min x hi)))
+
+  (fn test-nested ()
+    (@intent "min and max as operands of each other, and where a value is used")
+    (@spec (() -> Int))
+    (let ((a 4) (b 8) (c 6) (d 2)
+          (mut steps 0))
+      ;; As a loop bound
+      (while (< steps (min b c 3))
+        (set! steps (+ steps 1)))
+      (+ (expect (== (min (max a b c) (min b c d) 7) 2) "min of max and min")
+         (expect (== (max (min a b c) (min b c d) 3) 4) "max of mins")
+         (expect (== (max 1 (min 9 (max 2 5 3) 7) 4) 5) "three deep")
+         (expect (== (min (min3 9 8 7) (max3 1 2 3) (min4 6 5 4 9)) 3) "calls as operands")
+         (expect (== (clamp 15 0 10) 10) "clamp high")
+         (expect (== (clamp -5 0 10) 0) "clamp low")
+         (expect (== (clamp 5 0 10) 5) "clamp inside")
+         (expect (== (+ 1 (min a b d) (max a b d)) 11) "in arithmetic")
+         (expect (if (> (max a c d) (min a c d)) true false) "in a condition")
+         (expect (== steps 3) "as a loop bound")
+         (expect (== (min3 (max a b) (max c d) (max a d)) 4) "as arguments"))))
+
+  (fn test-const ()
+    (@intent "min and max in a const's value")
+    (@spec (() -> Int))
+    (+ (expect (== LOWEST 3) "const min of three")
+       (expect (== HIGHEST 9) "const max of four")
+       (expect (== LOWEST-F 1.5) "const float min of three")
+       (expect (== PAIR-F 2.5) "const float max of two")))
+
+  ;; ============================================================
+  ;; Each operand is evaluated once
+  ;; ============================================================
+
+  (fn tick ((counter (Ptr Int)) (v Int))
+    (@intent "Count one evaluation and give v back")
+    (@spec (((Ptr Int) Int) -> Int))
+    (set! (deref counter) (+ (deref counter) 1))
+    v)
+
+  (fn note ((trail (Ptr Int)) (v Int))
+    (@intent "Append the digit v to the trail of evaluations and give v back")
+    (@spec (((Ptr Int) Int) -> Int))
+    (set! (deref trail) (+ (* (deref trail) 10) v))
+    v)
+
+  (fn test-single-evaluation ()
+    (@intent "An operand with a side effect runs once, whichever operand is the answer")
+    (@spec (() -> Int))
+    (let ((mut n 0)
+          (mut failures 0))
+      ;; Two operands: the answer used to be evaluated a second time
+      (let ((r (min (tick (addr n) 5) (tick (addr n) 2))))
+        (set! failures (+ failures
+                          (expect (== r 2) "min 2 value")
+                          (expect (== n 2) "min 2 evaluations"))))
+      (set! n 0)
+      (let ((r (max (tick (addr n) 5) (tick (addr n) 2))))
+        (set! failures (+ failures
+                          (expect (== r 5) "max 2 value")
+                          (expect (== n 2) "max 2 evaluations"))))
+      (set! n 0)
+      (let ((r (min (tick (addr n) 5) (tick (addr n) 9) (tick (addr n) 1))))
+        (set! failures (+ failures
+                          (expect (== r 1) "min 3 value")
+                          (expect (== n 3) "min 3 evaluations"))))
+      (set! n 0)
+      (let ((r (max (tick (addr n) 8) (tick (addr n) 5) (tick (addr n) 9) (tick (addr n) 1))))
+        (set! failures (+ failures
+                          (expect (== r 9) "max 4 value")
+                          (expect (== n 4) "max 4 evaluations"))))
+      (set! n 0)
+      (let ((r (min (tick (addr n) 8) (tick (addr n) 5) (tick (addr n) 1)
+                    (tick (addr n) 9) (tick (addr n) 3))))
+        (set! failures (+ failures
+                          (expect (== r 1) "min 5 value")
+                          (expect (== n 5) "min 5 evaluations"))))
+      (set! n 0)
+      (let ((r (max (tick (addr n) 8) (tick (addr n) 5) (tick (addr n) 1)
+                    (tick (addr n) 3) (tick (addr n) 9))))
+        (set! failures (+ failures
+                          (expect (== r 9) "max 5 value")
+                          (expect (== n 5) "max 5 evaluations"))))
+      ;; Nested: the inner min is one operand of the outer max
+      (set! n 0)
+      (let ((r (max (tick (addr n) 2)
+                    (min (tick (addr n) 7) (tick (addr n) 4) (tick (addr n) 6))
+                    (tick (addr n) 3))))
+        (set! failures (+ failures
+                          (expect (== r 4) "nested value")
+                          (expect (== n 5) "nested evaluations"))))
+      failures))
+
+  (fn store ((slot (Ptr Int)) (v Int))
+    (@intent "Write v to the slot and give v back")
+    (@spec (((Ptr Int) Int) -> Int))
+    (set! (deref slot) v)
+    v)
+
+  (fn test-evaluation-order ()
+    (@intent "Operands are evaluated in the order written")
+    (@spec (() -> Int))
+    (let ((mut trail 0)
+          (mut x 5)
+          (mut failures 0))
+      ;; A name is read where it is written: before a later operand changes it
+      (let ((r (max x (store (addr x) 1))))
+        (set! failures (+ failures
+                          (expect (== r 5) "name read before a later operand runs")
+                          (expect (== x 1) "later operand ran"))))
+      (set! x 5)
+      (let ((r (min 9 x (store (addr x) 7) 8)))
+        (set! failures (+ failures
+                          (expect (== r 5) "name read before a later operand runs, of four"))))
+      (let ((r (min (note (addr trail) 3) (note (addr trail) 1) (note (addr trail) 2))))
+        (set! failures (+ failures
+                          (expect (== r 1) "ordered min value")
+                          (expect (== trail 312) "min order"))))
+      (set! trail 0)
+      (let ((r (max (note (addr trail) 1) (note (addr trail) 4) (note (addr trail) 2)
+                    (note (addr trail) 3))))
+        (set! failures (+ failures
+                          (expect (== r 4) "ordered max value")
+                          (expect (== trail 1423) "max order"))))
+      failures))
+
+  (fn main ()
+    (@intent "Run every check and return the number that failed")
+    (@spec (() -> Int))
+    (let ((failures (+ (test-two)
+                       (test-three)
+                       (test-four)
+                       (test-five)
+                       (test-widths)
+                       (test-float)
+                       (test-nested)
+                       (test-const)
+                       (test-single-evaluation)
+                       (test-evaluation-order))))
+      (if (== failures 0)
+        (println "All tests passed!")
+        (do (print failures)
+            (println " check(s) failed")))
+      failures)))

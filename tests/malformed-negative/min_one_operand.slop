@@ -1,0 +1,12 @@
+(module main
+  (@intent "min and max take two or more operands: one is an error, not C for cc to reject (#349)")
+
+  (fn least ((a Int))
+    (@intent "Return a")
+    (@spec ((Int) -> Int))
+    (min a))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (least 1)))

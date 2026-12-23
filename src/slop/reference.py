@@ -1064,7 +1064,7 @@ expr.field                               ; Shorthand
 (== != < <= > >=)                        ; Comparison: exactly two operands
 (and or not)                             ; Boolean
 (& a b) (| a b) (^ a b) (<< a n) (>> a n) ; Bitwise; NOT is (bit-not a)
-(min a b) (max a b)                      ; Min/max
+(min a b ...) (max a b ...)              ; Min/max of two or more operands
 ; Chain comparisons with and: (and (< a b) (< b c)); (< a b c) is an error.
 
 Arithmetic operands must be numeric. Integer widths, range types and their

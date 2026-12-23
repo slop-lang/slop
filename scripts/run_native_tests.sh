@@ -1060,6 +1060,8 @@ map_put|SLOP range check failed: 101 is not in (Int 0 .. 100) at map_put.slop:14
 cast|SLOP range check failed: -1 is not in Pct (Int 0 .. 100) at cast.slop:12:24
 early_return|SLOP range check failed: 500 is not in Pct (Int 0 .. 100) at early_return.slop:12:29
 lower_only|SLOP range check failed: 0 is not in (Int 1 ..) at lower_only.slop:15:15
+min_nary|SLOP range check failed: 3 is not in Band (Int 10 .. 20) at min_nary.slop:11:5
+max_nary|SLOP range check failed: 31 is not in Band (Int 10 .. 20) at max_nary.slop:10:5
 RR_CASES
 run_range_unchecked_test "$RGR/wrap.slop" "range-unchecked-wrap"
 # A multi-module build drops checker diagnostics (#93), so the transpiler
@@ -1270,6 +1272,11 @@ compare_extra_operand|compare_extra_operand.slop:7:20: error: '<' compares two o
 union_type_ctor|union_type_ctor.slop:8:22: error: 'Node' is a union; construct it with (union-new Node variant value ...)
 union_not_variant|union_not_variant.slop:9:18: error: 'circle' is not a variant of 'Node'
 MFM_CASES
+
+# min and max fold over every operand (#349); with fewer than two there is
+# nothing to fold. The checker passes it, so the transpiler reports it.
+run_negative_build_test "$MFN/min_one_operand.slop" "malformed-build-min_one_operand" \
+    "min_one_operand.slop:7:6: error: min: need at least 2 arguments"
 
 # A binding or definition named like a literal (true, false, nil, none, unit)
 # was accepted, and every read of it compiled to the literal (#354). Each is
