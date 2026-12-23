@@ -1,0 +1,20 @@
+;; A named alias of a ranged String is a String in C (#338), so a numeric
+;; literal against one is `slop_string == int`, which only cc rejected. The
+;; inline (String 1 .. 10) was already reported; the alias was not, because
+;; the checker recorded it as an alias of nothing (#150).
+(module main
+  (type ShortName (String 1 .. 10))
+
+  (fn code ((n ShortName))
+    (@intent "Match a ranged String alias against a numeric literal")
+    (@spec ((ShortName) -> Int))
+    (let ((mut hit 0))
+      (match n
+        (0 (set! hit 1))
+        (_ (set! hit 2)))
+      hit))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (cast ShortName "x"))))

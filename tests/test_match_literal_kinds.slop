@@ -15,6 +15,9 @@
   (type Small (Int 0 .. 10))
   (type Count Int)
   (type Name String)
+  ;; A named alias of a ranged String is a String too, as Name is (#338)
+  (type ShortName (String 1 .. 10))
+  (type Label (union (short ShortName) (code Int)))
   (type Paint (enum red green blue))
   (type Tok (union (word String) (num Int)))
   (type Pair (union (kv String Int) (nothing Int)))
@@ -126,6 +129,13 @@
       ("a" 1)
       (_ 0)))
 
+  (fn on-short-name ((n ShortName))
+    (@intent "A string literal on a named alias of a ranged String")
+    (@spec ((ShortName) -> Int))
+    (match n
+      ("ab" 1)
+      (_ 0)))
+
   (fn on-string-ptr ((p (Ptr String)))
     (@intent "A string literal on a pointer scrutinee, which is dereferenced first")
     (@spec (((Ptr String)) -> Int))
@@ -187,6 +197,14 @@
       ((num 3) 3)
       ((num true) 4)
       ((num _) 5)))
+
+  (fn in-label ((l Label))
+    (@intent "A string literal on a payload that is a named alias of a ranged String")
+    (@spec ((Label) -> Int))
+    (match l
+      ((short "ab") 1)
+      ((short _) 2)
+      ((code n) n)))
 
   (fn in-tok-ptr ((p (Ptr Tok)))
     (@intent "The same through a pointer to the union")
@@ -320,6 +338,8 @@
       (when (!= (on-int-used 6) 0) (set! fails (+ fails 1)))
       (when (!= (on-string-statement "a") 1) (set! fails (+ fails 1)))
       (when (!= (on-string-statement "b") 2) (set! fails (+ fails 1)))
+      (when (!= (on-short-name (cast ShortName "ab")) 1) (set! fails (+ fails 1)))
+      (when (!= (on-short-name (cast ShortName "cd")) 0) (set! fails (+ fails 1)))
       fails))
 
   (fn check-payload ((arena Arena))
@@ -354,6 +374,9 @@
       (when (!= (in-pair (union-new Pair kv "b" 1)) 3) (set! fails (+ fails 1)))
       (when (!= (in-pair (union-new Pair kv "b" 2)) 4) (set! fails (+ fails 1)))
       (when (!= (in-pair (union-new Pair nothing 0)) 5) (set! fails (+ fails 1)))
+      (when (!= (in-label (union-new Label short (cast ShortName "ab"))) 1) (set! fails (+ fails 1)))
+      (when (!= (in-label (union-new Label short (cast ShortName "cd"))) 2) (set! fails (+ fails 1)))
+      (when (!= (in-label (union-new Label code 7)) 7) (set! fails (+ fails 1)))
       fails))
 
   (fn check-bound ((arena Arena))

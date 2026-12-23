@@ -1,0 +1,19 @@
+;; The same alias as a variant's payload, reached through an alias of the
+;; alias: both are followed to String, and the literal is reported (#150).
+(module main
+  (type ShortName (String 1 .. 10))
+  (type Nick ShortName)
+  (type Label (union (short Nick) (code Int)))
+
+  (fn kind ((l Label))
+    (@intent "Classify a label, with a numeric literal on the String payload")
+    (@spec ((Label) -> Int))
+    (match l
+      ((short 0) 1)
+      ((short _) 2)
+      ((code n) n)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (kind (union-new Label code 5))))

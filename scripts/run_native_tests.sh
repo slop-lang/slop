@@ -824,6 +824,8 @@ string_on_enum_payload|string_on_enum_payload.slop:10:13: error: a string litera
 number_on_record_payload|number_on_record_payload.slop:11:12: error: a numeric literal pattern cannot match the payload of 'at', which is Pt
 boolean_on_string_payload|boolean_on_string_payload.slop:10:14: error: a boolean literal pattern cannot match the payload of 'word', which is String
 string_on_second_payload|string_on_second_payload.slop:10:16: error: a string literal pattern cannot match the payload of 'kv', which is Int
+number_on_ranged_string_alias|number_on_ranged_string_alias.slop:13:10: error: a numeric literal pattern cannot match a value of type ShortName
+number_on_ranged_string_alias_payload|number_on_ranged_string_alias_payload.slop:12:15: error: a numeric literal pattern cannot match the payload of 'short', which is Nick
 MP_CASES
 
 # An arm after a catch-all (_ or else) closed the if-chain twice: `} else if`
