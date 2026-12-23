@@ -88,6 +88,7 @@ uint8_t expr_type_token_is_number(slop_string s);
 int64_t expr_type_token_to_int(slop_string s);
 slop_string expr_get_base_function_name(slop_arena* arena, slop_string fn_name);
 slop_string expr_get_module_from_qualified_name(slop_arena* arena, slop_string fn_name);
+uint8_t expr_call_means_std(context_TranspileContext* ctx, slop_string name, slop_string std_module);
 slop_string expr_get_runtime_function_name(context_TranspileContext* ctx, slop_string fn_name);
 slop_string expr_transpile_enum_variant(context_TranspileContext* ctx, slop_string variant_name);
 uint8_t expr_is_empty_do(types_SExpr* expr);
