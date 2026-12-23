@@ -411,6 +411,7 @@ identifier               ; Variable reference
 ; Arithmetic
 (+ a b) (- a b) (* a b) (/ a b) (% a b)
 (& a b) (| a b) (^ a b) (<< a n) (>> a n)
+(bit-not a)                      ; Bitwise NOT; there is no ~ operator
 (min a b) (max a b)              ; Minimum/maximum of two values
 
 ; + - * / % take numeric operands, and the checker rejects anything else:

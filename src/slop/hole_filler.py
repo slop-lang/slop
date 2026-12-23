@@ -62,8 +62,8 @@ _EXAMPLE_PATTERNS: Optional[str] = None
 #   array  -- no array literal
 #   let*   -- dispatched, but its bindings are not in scope in its body;
 #             plain let already binds sequentially
-#   bit-and, bit-or, bit-xor, bit-not -- the transpiler lowers the first
-#             three, but the checker rejects all four; use & | ^
+#   bit-and, bit-or, bit-xor -- the compiler accepts them, but they are
+#             not in the spec; use & | ^. bit-not is the only NOT (#308)
 #   is-ok, is-error -- unknown to the checker; match on the Result
 # quote is accepted by the compiler, but a fill's (quote sym) is rewritten to
 # 'sym by _transform_lisp_forms and any other (quote ...) is refused.
@@ -84,7 +84,7 @@ VALID_EXPRESSION_FORMS = {
     # Data access
     '.', '@', 'set!', 'deref', 'addr',
     # Arithmetic and bitwise
-    '+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>',
+    '+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>', 'bit-not',
     # Comparison
     '==', '!=', '<', '<=', '>', '>=', '=',
     # Boolean

@@ -31,7 +31,7 @@ FORBIDDEN = [
     (r"\(map (String|Int|\()", "there is no map literal"),
     (r"--python", "there is no --python mode"),
     (r"slop-transpiler", "the binaries are slop-parser/checker/compiler/tester"),
-    (r"\(bit-(and|or|xor|not) ", "the checker rejects bit-* (#308)"),
+    (r"\(bit-(and|or|xor) ", "bit-and/or/xor are not in the spec: & | ^ are (bit-not is, #308)"),
 ]
 
 
