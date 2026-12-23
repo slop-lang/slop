@@ -1840,8 +1840,12 @@
                                 ;; (bit-not x), asked last of all: 0.5.3 knew
                                 ;; no such builtin, so a function, type or
                                 ;; local of the name was a program's own and
-                                ;; still is (#308)
-                                (if (string-eq op "bit-not")
+                                ;; still is (#308). A local or constant that
+                                ;; cannot be called hides it as well: the
+                                ;; transpiler calls whatever has the name, so
+                                ;; that call stays the error it was.
+                                (if (and (string-eq op "bit-not")
+                                         (not (env-has-local-or-constant env op)))
                                   (infer-bit-not-expr env items line col)
                                 ;; Check if it looks like a builtin (set-, map-, list-, etc.)
                                 (if (or (starts-with op "set-")
@@ -1993,6 +1997,20 @@
           (some var-type)
           (none)))
       ((none) (none))))
+
+  (fn env-has-local-or-constant ((env (Ptr TypeEnv)) (name String))
+    (@intent "Whether a local or a constant of this name is in scope, callable or not")
+    (@spec (((Ptr TypeEnv) String) -> Bool))
+    (@pre (!= env nil))
+    ;; What the transpiler asks before it gives a called name a meaning of its
+    ;; own: it has one table for parameters, let bindings and constants, and a
+    ;; call of any of them is emitted as a call of that C name.
+    (match (env-lookup-var env name)
+      ((some _) true)
+      ((none)
+        (match (env-lookup-constant env name)
+          ((some _) true)
+          ((none) false)))))
 
   (fn types-incompatible ((expected (Ptr ResolvedType)) (actual (Ptr ResolvedType)))
     (@intent "Whether these two types are definitely wrong together")

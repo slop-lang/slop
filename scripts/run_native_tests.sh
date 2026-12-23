@@ -866,6 +866,15 @@ SECOND_CATCH_ALL_CASES
 run_negative_check_test "$REPO_ROOT/tests/collection-len-negative/map_len_of_set.slop" "map-len-of-set" \
     "map_len_of_set.slop:9:9: error: map-len: expected Map, got Set"
 run_check_clean_test "$REPO_ROOT/tests/test_collection_len.slop" "collection-len"
+# A local or constant named bit-not hides the builtin even when it cannot be
+# called (#308): the transpiler calls whatever has the name, so the checker
+# must not take the call for the builtin and leave an Int called in cc.
+run_negative_check_test "$REPO_ROOT/tests/bit-not-negative/local.slop" "bit-not-int-local" \
+    "local.slop:8:18: error: Unknown function: 'bit-not' - did you forget to import it?"
+run_negative_check_test "$REPO_ROOT/tests/bit-not-negative/param.slop" "bit-not-int-param" \
+    "param.slop:6:5: error: Unknown function: 'bit-not' - did you forget to import it?"
+run_negative_check_test "$REPO_ROOT/tests/bit-not-negative/const.slop" "bit-not-int-const" \
+    "const.slop:8:16: error: Unknown function: 'bit-not' - did you forget to import it?"
 # A (Map K (Set T)) parameter's map-get payload, and a (for-each ((k v) m)) body,
 # are typed by the checker; before, the one was untyped and the other unchecked.
 run_check_clean_test "$REPO_ROOT/tests/test_map_get_values.slop" "map-get-values"
