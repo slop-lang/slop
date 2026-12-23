@@ -1250,6 +1250,16 @@ LPM="$REPO_ROOT/tests/literal-pattern-mm"
 run_check_clean_test "$LPM/main.slop" "literal-pattern-mm" -I "$LPM"
 run_lib_test "$LPM/main.slop" "literal-pattern-mm" -I "$LPM"
 
+# Forms the checker used to pass and cc then rejected. Each is reported once,
+# at the form, by check and by build.
+CRN="$REPO_ROOT/tests/checker-reject-negative"
+while IFS='|' read -r cr_name cr_expected <&3; do
+    run_negative_check_test "$CRN/$cr_name.slop" "checker-reject-check-$cr_name" "$cr_expected"
+    run_negative_build_test "$CRN/$cr_name.slop" "checker-reject-build-$cr_name" "$cr_expected"
+done 3<<'CRN_CASES'
+unwrap_result|unwrap_result.slop:12:8: error: 'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))
+CRN_CASES
+
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.
 run_debug_contract_test() {
     local test_file="$1"

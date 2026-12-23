@@ -1,0 +1,12 @@
+(module main
+  (@intent "unwrap on a Result is an error: unwrap is Option-only, and cc used to be what said so (#339)")
+
+  (fn get ((n Int))
+    (@intent "A Result to unwrap")
+    (@spec ((Int) -> (Result Int String)))
+    (ok n))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (- (unwrap (get 1)) 1)))

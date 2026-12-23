@@ -1458,6 +1458,15 @@
                       (do (check-builtin-args env op 1 (- len 1) line col)
                           (check-option-predicate-arg env op items len line col)
                           (env-get-bool-type env)))
+                    ;; (unwrap opt) -> T, Option only. Its argument is checked
+                    ;; (#339); the result stays Unknown, as it was when unwrap
+                    ;; fell through to the unknown-callee case below. A local
+                    ;; of the name wins, as it does for is-none.
+                    ((and (string-eq op "unwrap")
+                          (match (env-lookup-callable env op) ((some v) false) ((none) true)))
+                      (do (check-unwrap-arg env items line col)
+                          (infer-body-exprs env expr 2)
+                          (env-get-unknown-type env)))
                     ;; (arena-alloc arena Type) - return (Ptr Type)
                     ;; Also supports (arena-alloc arena size-expr) for raw byte allocation
                     ((string-eq op "arena-alloc")
@@ -2872,6 +2881,24 @@
                         reported-name)))
                   line col)))))
         ((none) (do)))))
+
+  (fn check-unwrap-arg ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Infer unwrap's argument and reject one that is a (Result T E)")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; unwrap is Option-only: the runtime's macro reads .has_value and .value,
+    ;; which a Result does not have, so cc reported "no member named 'value'"
+    ;; (#339). Only a type known to be a Result is reported. An unresolved type
+    ;; may be an Option, and a record with has-value and value fields goes
+    ;; through the macro and works, so everything else is left alone.
+    (match (list-get items 1)
+      ((some arg)
+        (let ((arg-type (resolve-alias-chain (infer-expr env arg))))
+          (when (== (. (deref arg-type) kind) 'rk-result)
+            (env-add-error env
+              "'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))"
+              line col))))
+      ((none) (do))))
 
   (fn infer-builtin-args ((env (Ptr TypeEnv)) (expr (Ptr SExpr)))
     (@intent "Infer types of all arguments in a builtin call to catch nested errors")
