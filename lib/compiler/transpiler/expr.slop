@@ -7,7 +7,7 @@
 (module expr
   (export
     ;; Main entry point
-    transpile-expr transpile-expr-for transpile-expr-narrowed field-slop-type
+    transpile-expr transpile-expr-for transpile-expr-narrowed
     is-simple-primitive-c-type check-if-operands escape-c-string
     ;; Helpers
     transpile-literal transpile-symbol
@@ -34,7 +34,7 @@
     ;; Pointer detection
     is-pointer-expr
     ;; set! helpers
-    set-is-self-assign check-set-target-c)
+    set-is-self-assign check-set-target-c set-field-c get-some-value is-none-form)
 
   (import types (SExpr SExprList SExprSymbol SExprString SExprNumber
                  ResolvedType ResolvedTypeKind resolved-type-is-pointer resolved-type-to-slop-string
@@ -6163,12 +6163,215 @@
         ((none) false))
       false))
 
+  ;; ============================================================
+  ;; set! of a field
+  ;;
+  ;; (set! target field value) and (set! target field Type value) as one C
+  ;; assignment statement, which the statement form emits and the expression
+  ;; form wraps. The expression form had no field case and read the field as
+  ;; the value: p = x (#187).
+  ;; ============================================================
+
+  (fn get-some-value ((expr (Ptr SExpr)))
+    (@intent "If expr is (some value), return the value expression")
+    (@spec (((Ptr SExpr)) -> (Option (Ptr SExpr))))
+    (@pre {expr != nil})
+    (let ((mut result (Option (Ptr SExpr)) none))
+      (match (deref expr)
+        ((lst lst)
+          (let ((items (. lst items)))
+            (when (>= (list-len items) 2)
+              (match (list-get items 0)
+                ((some head-expr)
+                  (match (deref head-expr)
+                    ((sym sym)
+                      (when (string-eq (. sym name) "some")
+                        (match (list-get items 1)
+                          ((some val)
+                            (set! result (some val)))
+                          ((none) (do)))))
+                    (else (do))))
+                ((none) (do))))))
+        (else (do)))
+      result))
+
+  (fn is-none-form ((expr (Ptr SExpr)))
+    (@intent "Check if expression is none symbol or (none) list")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((sym sym) (string-eq (. sym name) "none"))
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (== (list-len items) 1)
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym sym) (string-eq (. sym name) "none"))
+                  (else false)))
+              ((none) false))
+            false)))
+      (else false)))
+
+  (fn is-deref-expr ((expr (Ptr SExpr)))
+    (@intent "Check if expression is (deref x)")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (< (list-len items) 1)
+            false
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym sym) (string-eq (. sym name) "deref"))
+                  (else false)))
+              ((none) false)))))
+      (else false)))
+
+  (fn get-deref-inner ((expr (Ptr SExpr)))
+    (@intent "Get the inner expression from (deref x)")
+    (@spec (((Ptr SExpr)) -> (Ptr SExpr)))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (match (list-get items 1)
+            ((some inner) inner)
+            ;; Return expr as fallback (should not happen)
+            ((none) expr))))
+      (else expr)))
+
+  (fn get-symbol-name ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
+    (@intent "The C name of a set! field; an error when the field is not a name")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+    (@pre {ctx != nil})
+    (@pre {expr != nil})
+    ;; A field that is not a name used to be emitted as /* unknown field */,
+    ;; which left cc to report it (#287)
+    (match (deref expr)
+      ((sym sym) (to-c-name (. (deref ctx) arena) (. sym name)))
+      (else
+        (do
+          (ctx-add-error-at ctx "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                            (ctx-sexpr-line expr) (ctx-sexpr-col expr))
+          "0"))))
+
+  (fn field-set-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for (set! target field value); empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; (set! (deref ptr) field value) -> (*ptr).field = value;
+    ;; (set! ptr field value) -> ptr->field = value; (if ptr is pointer)
+    ;; (set! target field value) -> target.field = value;
+    (match (list-get items 1)
+      ((some target-expr)
+        (match (list-get items 2)
+          ((some field-expr)
+            (match (list-get items 3)
+              ((some value-expr)
+                (let ((field-name (get-symbol-name ctx field-expr))
+                      ;; A range-typed field is a narrowing point (#265)
+                      (value-c (transpile-expr-narrowed ctx value-expr ""
+                                 (field-slop-type ctx target-expr
+                                   (match (deref field-expr) ((sym fs) (. fs name)) (else "")))
+                                 "assignment")))
+                ;; Check if target is (deref x)
+                (if (is-deref-expr target-expr)
+                  ;; (set! (deref ptr) field value) -> (*ptr).field = value;
+                  (let ((inner-expr (get-deref-inner target-expr))
+                        (inner-c (transpile-expr ctx inner-expr)))
+                    (ctx-str ctx "(*" (ctx-str ctx inner-c (ctx-str ctx ")." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))))
+                  ;; Check if target is a pointer
+                  (let ((target-c (transpile-expr ctx target-expr))
+                        (is-ptr (is-pointer-expr ctx target-expr)))
+                    (if is-ptr
+                      ;; Pointer access: target->field = value;
+                      (ctx-str ctx target-c (ctx-str ctx "->" (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))
+                      ;; Value access: target.field = value;
+                      (ctx-str ctx target-c (ctx-str ctx "." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))))))
+            ((none) (do (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+          ((none) (do (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+      ((none) (do (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items)) ""))))
+
+  (fn typed-field-set-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for (set! target field Type value); empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; 5-arg form: (set! target field Type value)
+    ;; items[0]=set!, items[1]=target, items[2]=field, items[3]=Type, items[4]=value
+    (let ((arena (. (deref ctx) arena)))
+      (match (list-get items 1)
+        ((some target-expr)
+          (match (list-get items 2)
+            ((some field-expr)
+              (match (list-get items 3)
+                ((some type-expr)
+                  (match (list-get items 4)
+                    ((some value-expr)
+                      (let ((field-name (get-symbol-name ctx field-expr))
+                            (c-type (to-c-type arena type-expr)))
+                        ;; Build target access: (*ptr). or target-> or target.
+                        (let ((target-access
+                                (if (is-deref-expr target-expr)
+                                  ;; (deref ptr) -> (*ptr).
+                                  (let ((inner-expr (get-deref-inner target-expr))
+                                        (inner-c (transpile-expr ctx inner-expr)))
+                                    (ctx-str ctx "(*" (ctx-str ctx inner-c ").")))
+                                  ;; Check if pointer
+                                  (let ((target-c (transpile-expr ctx target-expr))
+                                        (is-ptr (is-pointer-expr ctx target-expr)))
+                                    (if is-ptr
+                                      (ctx-str ctx target-c "->")
+                                      (ctx-str ctx target-c "."))))))
+                          ;; Check if Option type
+                          (if (ctx-is-option-c-type ctx c-type)
+                            ;; Option type - handle none and (some x)
+                            (if (is-none-form value-expr)
+                              ;; none -> {.has_value = false}
+                              (ctx-str ctx target-access
+                                (ctx-str ctx field-name
+                                  (ctx-str3 ctx " = (" c-type "){.has_value = false};")))
+                              ;; Check for (some x)
+                              (match (get-some-value value-expr)
+                                ((some inner-val)
+                                  ;; (some x) -> {.has_value = 1, .value = x}
+                                  (let ((val-c (transpile-expr ctx inner-val)))
+                                    (ctx-str ctx target-access
+                                      (ctx-str ctx field-name
+                                        (ctx-str5 ctx " = (" c-type "){.has_value = 1, .value = " val-c "};")))))
+                                ((none)
+                                  ;; Regular value
+                                  (let ((val-c (transpile-expr-narrowed ctx value-expr c-type (sexpr-to-type-string arena type-expr) "assignment")))
+                                    (ctx-str ctx target-access
+                                      (ctx-str ctx field-name
+                                        (ctx-str ctx " = " (ctx-str ctx val-c ";"))))))))
+                            ;; Not Option type - regular assignment
+                            (let ((val-c (transpile-expr-narrowed ctx value-expr c-type (sexpr-to-type-string arena type-expr) "assignment")))
+                              (ctx-str ctx target-access
+                                (ctx-str ctx field-name
+                                  (ctx-str ctx " = " (ctx-str ctx val-c ";")))))))))
+                    ((none) (do (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line type-expr) (ctx-sexpr-col type-expr)) ""))))
+                ((none) (do (ctx-add-error-at ctx "missing set! type" (ctx-sexpr-line field-expr) (ctx-sexpr-col field-expr)) ""))))
+            ((none) (do (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+        ((none) (do (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items)) "")))))
+
+  (fn set-field-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for a field set!, with or without the field's type; empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    (if (== (list-len items) 5)
+      (typed-field-set-c ctx items)
+      (field-set-c ctx items)))
+
   (fn transpile-set-expr ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Transpile set! as expression (side effect, returns 0)")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
     (@pre {ctx != nil})
     ;; (set! target value) -> ({ target = value; (void)0; })
     ;; or (set! (@ arr idx) value) -> ({ arr[idx] = value; (void)0; })
+    ;; or (set! target field value) -> ({ target.field = value; (void)0; })
     (let ((arena (. (deref ctx) arena))
           (len (list-len items))
           ;; Before the self-assign shortcut: (set! x x) on a read-only x is
@@ -6179,6 +6382,11 @@
         "({ (void)0; })"
       (if (< len 3)
         "({ (void)0; })"
+      (if (or (== len 4) (== len 5))
+        ;; (set! target field value) and (set! target field Type value): the
+        ;; statement form's assignment. items[2] is the field there, not the
+        ;; value (#187)
+        (ctx-str3 ctx "({ " (set-field-c ctx items) " (void)0; })")
         (match (list-get items 1)
           ((some target-expr)
             (match (list-get items 2)
@@ -6231,7 +6439,7 @@
                       (let ((target-c (transpile-expr ctx target-expr)))
                         (ctx-str5 ctx "({ " target-c " = " val-c "; (void)0; })"))))))
               ((none) "({ (void)0; })")))
-          ((none) "({ (void)0; })"))))))
+          ((none) "({ (void)0; })")))))))
 
   ;; ============================================================
   ;; Arena Detection for collection builtins

@@ -1343,13 +1343,15 @@ union_new_option|union_new_option.slop:7:16: error: union-new does not build an 
 CRN_CASES
 
 # The same set! in a multi-module build, where the checker's diagnostics are
-# dropped (#93), so the transpiler reports it: as a statement and in a match arm.
+# dropped (#93), so the transpiler reports it: as a statement, in a match arm,
+# and where an expression is expected, which builds the statement's assignment (#187).
 CRM="$REPO_ROOT/tests/checker-reject-negative-mm"
 while IFS='|' read -r crm_name crm_expected <&3; do
     run_negative_build_test "$CRM/$crm_name.slop" "checker-reject-mm-$crm_name" "$crm_expected" -I "$CRM"
 done 3<<'CRM_CASES'
 set_field_not_name|set_field_not_name.slop:9:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
 set_field_not_name_arm|set_field_not_name_arm.slop:11:27: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+set_field_not_name_expr|set_field_not_name_expr.slop:9:26: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
 CRM_CASES
 
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.
