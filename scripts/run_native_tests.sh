@@ -1105,6 +1105,15 @@ run_negative_build_test "$REPO_ROOT/tests/range-build-negative/main.slop" "range
     -I "$REPO_ROOT/tests/range-build-negative"
 # Checks the checker proves unnecessary are not emitted
 run_codegen_count_test "$REPO_ROOT/tests/range-codegen/proved.slop" "range-proved" "SLOP_RANGE" 1
+# slop transpile of one file of a program: the modules it imports from are
+# not loaded, so an import through a re-exporting module cannot be told from
+# the library's function and keeps the library's lowering, as on 0.5.3. pipe
+# imports thread's send and strlib's parse-int through hub; they were emitted
+# as hub_send(ch, x) and hub_parse_int(s) (#207, #312).
+run_codegen_count_test "$REPO_ROOT/tests/own-module-names/pipe.slop" "own-module-names-transpile-send" \
+    "thread_send_slop_chan_float(ch, x)" 1
+run_codegen_count_test "$REPO_ROOT/tests/own-module-names/pipe.slop" "own-module-names-transpile-parse-int" \
+    "std_strlib_parse_int(s)" 1
 
 echo ""
 
