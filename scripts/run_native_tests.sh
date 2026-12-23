@@ -1259,7 +1259,18 @@ while IFS='|' read -r cr_name cr_expected <&3; do
 done 3<<'CRN_CASES'
 unwrap_result|unwrap_result.slop:12:8: error: 'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))
 list_no_type|list_no_type.slop:8:23: error: a list literal needs its element type before its elements, as in (list Int 1 2 3)
+set_field_not_name|set_field_not_name.slop:8:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
 CRN_CASES
+
+# The same set! in a multi-module build, where the checker's diagnostics are
+# dropped (#93), so the transpiler reports it: as a statement and in a match arm.
+CRM="$REPO_ROOT/tests/checker-reject-negative-mm"
+while IFS='|' read -r crm_name crm_expected <&3; do
+    run_negative_build_test "$CRM/$crm_name.slop" "checker-reject-mm-$crm_name" "$crm_expected" -I "$CRM"
+done 3<<'CRM_CASES'
+set_field_not_name|set_field_not_name.slop:9:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+set_field_not_name_arm|set_field_not_name_arm.slop:11:27: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+CRM_CASES
 
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.
 run_debug_contract_test() {

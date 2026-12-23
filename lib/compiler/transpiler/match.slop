@@ -1426,14 +1426,20 @@
       (else "/* not a deref */")))
 
   (fn get-field-name-inline ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
-    (@intent "Get name from a symbol expression")
+    (@intent "The C name of a set! field; an error when the field is not a name")
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
     (@pre {ctx != nil})
     (@pre {expr != nil})
+    ;; A field that is not a name used to be emitted as /* unknown field */,
+    ;; which left cc to report it (#287)
     (let ((arena (. (deref ctx) arena)))
       (match (deref expr)
         ((sym sym) (to-c-name arena (. sym name)))
-        (else "/* unknown field */"))))
+        (else
+          (do
+            (ctx-add-error-at ctx "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                              (ctx-sexpr-line expr) (ctx-sexpr-col expr))
+            "0")))))
 
   (fn emit-inline-when ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Emit inline when statement")

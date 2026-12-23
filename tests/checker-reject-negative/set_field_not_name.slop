@@ -1,0 +1,11 @@
+(module main
+  (@intent "A set! with a type between the name and the value is an error: it read as a field set! whose field is not a name (#287)")
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (let ((mut x (Option Int) (some 1)))
+      (set! x (Option Int) none)
+      (match x
+        ((some v) v)
+        ((none) 0)))))

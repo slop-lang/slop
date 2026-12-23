@@ -1137,7 +1137,8 @@
 
         ;; (set! var expr) - infer expr for error checking, returns Unit
         ((string-eq op "set!")
-          (do (check-set-target env items len)
+          (do (check-set-field-name env items len line col)
+              (check-set-target env items len)
               ;; The value is the last element in every form: (set! var v),
               ;; (set! T f v) and (set! T f Type v). The last of these used to
               ;; infer its Type in place of the value. The place written is a
@@ -2760,6 +2761,26 @@
           (let ((path (mutation-path env target)))
             (check-mutation env target path (if (== (. path depth) 0) 'mut-assign 'mut-field)))))
       ((none) (do))))
+
+  (fn check-set-field-name ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (len Int)
+                            (line Int) (col Int))
+    (@intent "Report a field set! whose field is not a name")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; With three or four operands the second is a field: (set! T f v) and
+    ;; (set! T f Type v). (set! x (Option Int) none), written like a typed let
+    ;; binding, has a form there; nothing reported it, and the transpiler
+    ;; emitted /* unknown field */ for cc to trip over (#287).
+    (when (>= len 4)
+      (match (list-get items 2)
+        ((some f)
+          (when (string-eq (sexpr-get-symbol-name f) "")
+            (let ((has-pos (> (sexpr-line f) 0)))
+              (env-add-error env
+                "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                (if has-pos (sexpr-line f) line)
+                (if has-pos (sexpr-col f) col)))))
+        ((none) (do)))))
 
   (fn check-len-operand ((env (Ptr TypeEnv)) (op String) (expected String)
                          (items (List (Ptr SExpr))) (line Int) (col Int))
