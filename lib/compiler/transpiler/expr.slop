@@ -3630,6 +3630,19 @@
             false)))
       (else false)))
 
+  (fn min-max-operand-constant ((expr (Ptr SExpr)))
+    (@intent "Whether a min/max operand is a number literal or nil, which is never bound to a temporary")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    ;; Naming one twice runs nothing, and it has no place in the order of
+    ;; evaluation. Bound, it would no longer be a constant to C: a temporary
+    ;; holding NULL is a void*, not a null pointer constant, so (max (f) nil)
+    ;; became a void* and could not be dereferenced.
+    (match (deref expr)
+      ((num n) true)
+      ((sym s) (string-eq (. s name) "nil"))
+      (else false)))
+
   (fn transpile-min-max ((ctx (Ptr TranspileContext)) (fn-name String) (items (List (Ptr SExpr))))
     (@intent "Lower (min a b ...) / (max a b ...) over every operand, each evaluated once")
     (@spec (((Ptr TranspileContext) String (List (Ptr SExpr))) -> String))
@@ -3642,8 +3655,9 @@
     ;;
     ;; The bare ternary names the chosen operand twice, and so ran it twice.
     ;; When any operand is more than a number, a name or a field of one, every
-    ;; operand is bound to a temporary first: each is evaluated once, in the
-    ;; order written. The result of each step but the last is bound too.
+    ;; operand but a number literal or nil is bound to a temporary first: each
+    ;; is evaluated once, in the order written. The result of each step but
+    ;; the last is bound too.
     ;;   ({ __auto_type _mm_0 = (f()); __auto_type _mm_1 = (b);
     ;;      __auto_type _mm_2 = _mm_0 < _mm_1 ? _mm_0 : _mm_1;
     ;;      __auto_type _mm_3 = (c); (_mm_2 < _mm_3 ? _mm_2 : _mm_3); })
@@ -3679,7 +3693,8 @@
             (match (list-get items i)
               ((some operand)
                 (let ((operand-c (transpile-expr ctx operand))
-                      (bind (and (not in-const) (not all-plain)))
+                      (bind (and (not in-const) (not all-plain)
+                                 (not (min-max-operand-constant operand))))
                       (ref (if bind
                              (ctx-gensym ctx "_mm")
                              (string-build arena (list String "(" operand-c ")")))))

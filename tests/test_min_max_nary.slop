@@ -328,6 +328,35 @@
                           (expect (== trail 1423) "max order"))))
       failures))
 
+  ;; ============================================================
+  ;; A number literal or nil is never bound to a temporary
+  ;; ============================================================
+
+  (fn second ((p (Ptr Int)) (q (Ptr Int)))
+    (@intent "The second of two pointers")
+    (@spec (((Ptr Int) (Ptr Int)) -> (Ptr Int)))
+    q)
+
+  (fn test-constants-beside-calls ()
+    (@intent "A literal or nil beside a call means to C what it did alone")
+    (@spec (() -> Int))
+    ;; A temporary holding NULL is a void*, not a null pointer constant: the
+    ;; max below became a void*, and cc rejected the deref
+    (let ((mut i 5)
+          (mut j 9)
+          (mut n 0)
+          (r (max (second (addr i) (addr j)) nil))
+          (s (max nil (second (addr j) (addr i))))
+          (a (min (tick (addr n) 7) 3))
+          (b (max 2 (tick (addr n) 7) 5))
+          (c (min 2.5 (fmin3 9.5 8.5 7.5) 1.5)))
+      (+ (expect (== (deref r) 9) "max of a pointer call and nil")
+         (expect (== (deref s) 5) "max of nil and a pointer call")
+         (expect (== a 3) "call and literal")
+         (expect (== b 7) "literal, call, literal")
+         (expect (== c 1.5) "float literals around a call")
+         (expect (== n 2) "calls beside literals ran once each"))))
+
   (fn main ()
     (@intent "Run every check and return the number that failed")
     (@spec (() -> Int))
@@ -340,7 +369,8 @@
                        (test-nested)
                        (test-const)
                        (test-single-evaluation)
-                       (test-evaluation-order))))
+                       (test-evaluation-order)
+                       (test-constants-beside-calls))))
       (if (== failures 0)
         (println "All tests passed!")
         (do (print failures)
