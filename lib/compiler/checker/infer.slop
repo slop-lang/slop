@@ -1837,6 +1837,12 @@
                                 (do (infer-builtin-args env expr)
                                     (env-get-unknown-type env)))
                               ((none)
+                                ;; (bit-not x), asked last of all: 0.5.3 knew
+                                ;; no such builtin, so a function, type or
+                                ;; local of the name was a program's own and
+                                ;; still is (#308)
+                                (if (string-eq op "bit-not")
+                                  (infer-bit-not-expr env items line col)
                                 ;; Check if it looks like a builtin (set-, map-, list-, etc.)
                                 (if (or (starts-with op "set-")
                                         (or (starts-with op "map-")
@@ -1873,7 +1879,7 @@
                                                 ((none) (do))))
                                             ((none) (do))))
                                         (infer-builtin-args env expr)
-                                        (env-get-unknown-type env)))))))))))))))))))
+                                        (env-get-unknown-type env))))))))))))))))))))
 
   (fn check-fn-call-args ((env (Ptr TypeEnv)) (sig (Ptr FnSignature)) (expr (Ptr SExpr))
                            (line Int) (col Int))
@@ -2159,6 +2165,15 @@
         (string-eq op "&") (string-eq op "|") (string-eq op "^")
         (string-eq op "bit-and") (string-eq op "bit-or") (string-eq op "bit-xor")))
 
+  (fn infer-bit-not-expr ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Check (bit-not x): exactly one integer operand, Int result")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> (Ptr ResolvedType)))
+    (@pre (!= env nil))
+    ;; The operand is checked as the binary bitwise operators' are, so a Float
+    ;; or a String is reported here and not by cc.
+    (check-builtin-args env "bit-not" 1 (- (list-len items) 1) line col)
+    (infer-arith-expr env "bit-not" items line col))
+
   (fn list-elem-type-arg ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (idx Int))
     (@intent "The element type named at items[idx] of a list form, (list T ...) or (list-new arena T); nil when absent or unknown")
     (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int) -> (Ptr ResolvedType)))
@@ -2209,7 +2224,7 @@
     ;; operand's bounds, or unbounded, combined left to right. / and % carry
     ;; none.
     (let ((arena (env-arena env))
-          (int-only (or (string-eq op "%") (is-bitwise-op op)))
+          (int-only (or (string-eq op "%") (string-eq op "bit-not") (is-bitwise-op op)))
           (len (list-len items))
           (mut result (env-get-int-type env))
           (mut acc (range-bounds-unbounded))

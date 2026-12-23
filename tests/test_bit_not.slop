@@ -1,0 +1,46 @@
+;; (bit-not x) is bitwise NOT (#308). The checker used to answer "Unknown
+;; function: 'bit-not'", and the transpiler "undefined function 'bit-not'",
+;; so the only way to write one was (^ x -1).
+
+(module main
+  (type Byte (Int 0 .. 255))
+
+  (fn invert ((x Int))
+    (@intent "NOT of a value the C compiler cannot fold")
+    (@spec ((Int) -> Int))
+    (bit-not x))
+
+  (fn low-byte-inverted ((b Byte))
+    (@intent "NOT of a range-typed operand, masked back to a byte")
+    (@spec ((Byte) -> Int))
+    (bit-and (bit-not b) 255))
+
+  (fn clear-bits ((x Int) (mask Int))
+    (@intent "bit-not as an operand of the other bitwise forms")
+    (@spec ((Int Int) -> Int))
+    (& x (bit-not mask)))
+
+  (fn expect ((got Int) (want Int))
+    (@intent "1 for a wrong answer, 0 for a right one")
+    (@spec ((Int Int) -> Int))
+    (if (== got want) 0 1))
+
+  (fn main ()
+    (@intent "Count the wrong answers")
+    (@spec (() -> Int))
+    (let ((n (invert 5))
+          (m Int (bit-not n))
+          (u U8 (cast U8 240)))
+      (+ (expect (bit-and (bit-not 0) 255) 255)
+         (expect (bit-not 0) -1)
+         (expect (bit-not -1) 0)
+         (expect n -6)
+         (expect m 5)
+         (expect (invert (invert 12345)) 12345)
+         (expect (invert 7) (^ 7 -1))
+         (expect (low-byte-inverted 15) 240)
+         (expect (bit-and (bit-not u) 255) 15)
+         (expect (clear-bits 255 15) 240)
+         (expect (bit-or (bit-not 1) 1) -1)
+         (expect (bit-xor (bit-not 6) 6) -1)
+         (expect (+ (bit-not 2) 3) 0)))))

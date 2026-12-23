@@ -2686,6 +2686,19 @@
   ;; Main Expression Transpilation
   ;; ============================================================
 
+  (fn transpile-bit-not ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "Transpile (bit-not x) to C's bitwise complement")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; The checker reports a wrong operand count too, but a multi-module build
+    ;; drops its diagnostics (#93), and an operand must not be dropped silently.
+    (when (!= (list-len items) 2)
+      (ctx-add-error-at ctx "bit-not needs exactly one operand"
+                        (ctx-list-first-line items) (ctx-list-first-col items)))
+    (match (list-get items 1)
+      ((some arg) (ctx-str3 ctx "(~(" (transpile-expr ctx arg) "))"))
+      ((none) "0")))
+
   (fn transpile-expr ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
     (@intent "Transpile a SLOP expression to C code")
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
@@ -3853,12 +3866,17 @@
                               (var-opt (ctx-lookup-var ctx fn-name)))
                           (if (and (== (string-len runtime-name) 0)
                                    (match var-opt ((none) true) ((some _) false)))
-                            ;; Not a runtime built-in or local variable - emit error
-                            (do
-                              (ctx-add-error-at ctx
-                                (ctx-str3 ctx "undefined function '" fn-name "' - check imports")
-                                (ctx-list-first-line items) (ctx-list-first-col items))
-                              "0")
+                            ;; Not a runtime built-in or local variable: bit-not, lowered
+                            ;; here and not by name ahead of the lookups so a function or
+                            ;; local of the name, which 0.5.3 called, is still called
+                            ;; (#308). Anything else is an error.
+                            (if (string-eq fn-name "bit-not")
+                              (transpile-bit-not ctx items)
+                              (do
+                                (ctx-add-error-at ctx
+                                  (ctx-str3 ctx "undefined function '" fn-name "' - check imports")
+                                  (ctx-list-first-line items) (ctx-list-first-col items))
+                                "0"))
                             ;; Runtime built-in - proceed without type info
                             (do
                               (while (< i len)
