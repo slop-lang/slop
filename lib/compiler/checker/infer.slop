@@ -1372,6 +1372,7 @@
         ;; (union-new TypeName variant value) - create union instance
         ((string-eq op "union-new")
           (do
+          (check-union-new-type env items line col)
           ;; Visit value expression at index 3 (skip type name and variant name)
           (when (>= len 4)
             (match (list-get items 3)
@@ -2406,6 +2407,31 @@
           (env-check-range-narrowing env
             (string-build arena (list String "field '" field-name "' of " (. (deref rec-type) name)))
             field-type val-type (sexpr-line val-expr) (sexpr-col val-expr))))
+      ((none) (do))))
+
+  (fn check-union-new-type ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Report a union-new that names the builtin Result or Option")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; union-new builds a tagged union, and neither a Result nor an Option is
+    ;; laid out as one: (union-new Result ok v) was emitted as
+    ;; ((Result){ .tag = Result_ok ... }), naming a C type that does not exist
+    ;; (#302). A union the program itself calls Result or Option is found by
+    ;; the lookup and is left alone.
+    (match (list-get items 1)
+      ((some type-expr)
+        (let ((name (sexpr-get-symbol-name type-expr))
+              (has-pos (> (sexpr-line type-expr) 0)))
+          (when (and (or (string-eq name "Result") (string-eq name "Option"))
+                     (match (env-lookup-type env name)
+                       ((some t) (not (resolved-type-is-union t)))
+                       ((none) true)))
+            (env-add-error env
+              (if (string-eq name "Result")
+                "union-new does not build a Result; write (ok v) or (error e)"
+                "union-new does not build an Option; write (some v) or (none)")
+              (if has-pos (sexpr-line type-expr) line)
+              (if has-pos (sexpr-col type-expr) col)))))
       ((none) (do))))
 
   (fn check-union-constructor ((env (Ptr TypeEnv)) (the-type (Ptr ResolvedType))

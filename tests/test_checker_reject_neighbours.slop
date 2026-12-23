@@ -1,0 +1,74 @@
+;; ============================================================
+;; Test: the valid forms next to four checker errors
+;;
+;; unwrap on a Result (#339), a list literal with no element type (#300), a
+;; set! field that is not a name (#287) and union-new on the builtin Result
+;; or Option (#302) are errors. Each has a neighbour that built before those
+;; errors existed and must go on building. main returns the number that fail.
+;; ============================================================
+
+(module test-checker-reject-neighbours
+
+  ;; A union the program itself calls Result is an ordinary union
+  (type Result (union (good Int) (bad String)))
+
+  ;; An alias of an Option is an Option
+  (type MaybeInt (Option Int))
+
+  ;; A lowercase type name is still a type
+  (type point (record (x Int) (y Int)))
+
+  (type Box (record (v (Option Int)) (n Int)))
+
+  (fn make-good ((n Int))
+    (@intent "A user union named Result, built with union-new")
+    (@spec ((Int) -> Result))
+    (union-new Result good n))
+
+  (fn maybe ((n Int))
+    (@intent "An Option behind an alias")
+    (@spec ((Int) -> MaybeInt))
+    (some n))
+
+  (fn test-union-new-user-result ()
+    (@intent "union-new on a user union named Result")
+    (@spec (() -> Bool))
+    (match (make-good 7)
+      ((good n) (== n 7))
+      ((bad _) false)))
+
+  (fn test-unwrap-option ()
+    (@intent "unwrap on an Option, written out and behind an alias")
+    (@spec (() -> Bool))
+    (let ((a (some 3)))
+      (and (== (unwrap a) 3)
+           (== (unwrap (maybe 5)) 5))))
+
+  (fn test-list-typed ()
+    (@intent "A list literal whose element type is a lowercase name, and one of strings")
+    (@spec (() -> Bool))
+    (with-arena 1024
+      (let ((ps (list point (point 1 2) (point 3 4)))
+            (ss (list String "a" "b" "c")))
+        (and (== (list-len ps) 2)
+             (== (list-len ss) 3)))))
+
+  (fn test-set-field ()
+    (@intent "The field forms of set!, with and without a type")
+    (@spec (() -> Bool))
+    (let ((mut b (Box (some 1) 2)))
+      (set! b v (Option Int) none)
+      (set! b n 7)
+      (match (. b v)
+        ((some _) false)
+        ((none) (== (. b n) 7)))))
+
+  (fn main ()
+    (@intent "Count the failures")
+    (@spec (() -> Int))
+    (let ((mut failures 0))
+      (when (not (test-union-new-user-result)) (set! failures (+ failures 1)))
+      (when (not (test-unwrap-option)) (set! failures (+ failures 1)))
+      (when (not (test-list-typed)) (set! failures (+ failures 1)))
+      (when (not (test-set-field)) (set! failures (+ failures 1)))
+      failures)))

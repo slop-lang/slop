@@ -1260,6 +1260,8 @@ done 3<<'CRN_CASES'
 unwrap_result|unwrap_result.slop:12:8: error: 'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))
 list_no_type|list_no_type.slop:8:23: error: a list literal needs its element type before its elements, as in (list Int 1 2 3)
 set_field_not_name|set_field_not_name.slop:8:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+union_new_result|union_new_result.slop:9:16: error: union-new does not build a Result; write (ok v) or (error e)
+union_new_option|union_new_option.slop:7:16: error: union-new does not build an Option; write (some v) or (none)
 CRN_CASES
 
 # The same set! in a multi-module build, where the checker's diagnostics are

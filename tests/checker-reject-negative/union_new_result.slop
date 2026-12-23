@@ -1,0 +1,16 @@
+(module main
+  (@intent "union-new on the builtin Result is an error: a Result is built with (ok v) or (error e) (#302)")
+
+  (type E (enum bad))
+
+  (fn f ((n Int))
+    (@intent "A Result built with union-new")
+    (@spec ((Int) -> (Result Int E)))
+    (union-new Result ok n))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (match (f 1)
+      ((ok _) 0)
+      ((error _) 1))))
