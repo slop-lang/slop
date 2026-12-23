@@ -2511,8 +2511,8 @@
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> Bool))
     (@pre {ctx != nil})
     (or (is-pointer-expr ctx expr)
-        ;; The checker's type for the node: a Ptr-typed field of a value, or
-        ;; a Map/Set handle, which is-pointer-expr does not see
+        ;; The checker's type for the node: a pointer is-pointer-expr does not
+        ;; see (an element, a closure's result), or a Map/Set handle
         (match (get-node-resolved-type expr)
           ((some t)
             (or (resolved-type-is-pointer t)
@@ -2676,6 +2676,12 @@
                         ((and (string-eq op "cast") (>= (list-len items) 2))
                           (match (list-get items 1)
                             ((some type-expr) (is-pointer-type-expr type-expr))
+                            ((none) false)))
+                        ;; A field declared (Ptr T): (. (. p next) v) is
+                        ;; p->next->v, not p->next.v (#188)
+                        ((and (string-eq op ".") (>= (list-len items) 3))
+                          (match (get-node-resolved-type expr)
+                            ((some t) (resolved-type-is-pointer t))
                             ((none) false)))
                         ;; A call returning (Ptr T). Without this the head of
                         ;; (. (make-outer arena 7) inner) was not a pointer

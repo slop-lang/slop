@@ -32,7 +32,10 @@
               extract-map-key-from-slop-type extract-map-value-from-slop-type
               slop-value-type-to-c-type set-is-self-assign check-set-target-c
               ;; is-set-type / is-map-type used to be copied verbatim into this module
-              is-set-type is-map-type deref-container-c))
+              is-set-type is-map-type deref-container-c
+              ;; as was the variable case of is-pointer-expr, as is-pointer-target:
+              ;; a set! through a pointer-typed field wrote p->next.v (#188)
+              is-pointer-expr))
   (import strlib (starts-with ends-with))
   (import match (transpile-match))
 
@@ -592,23 +595,6 @@
             ((none) none))))
       (else none)))
 
-  (fn is-pointer-target ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
-    (@intent "Check if expression is a pointer variable")
-    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> Bool))
-    (@pre {ctx != nil})
-    (@pre {expr != nil})
-    (match (deref expr)
-      ((sym sym)
-        ;; Look up variable type in context
-        (let ((name (. sym name)))
-          (match (ctx-lookup-var ctx name)
-            ((some var-entry)
-              (or (. var-entry is-pointer)
-                  (let ((c-type (. var-entry c-type)))
-                    (ends-with c-type "*"))))
-            ((none) false))))
-      (_ false)))
-
   (fn transpile-field-set ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Transpile field assignment: (set! target field value)")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> Unit))
@@ -634,9 +620,9 @@
                   (let ((inner-expr (get-deref-inner target-expr))
                         (inner-c (transpile-expr ctx inner-expr)))
                     (ctx-emit ctx (ctx-str ctx "(*" (ctx-str ctx inner-c (ctx-str ctx ")." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))))
-                  ;; Check if target is a pointer variable
+                  ;; Check if target is a pointer
                   (let ((target-c (transpile-expr ctx target-expr))
-                        (is-ptr (is-pointer-target ctx target-expr)))
+                        (is-ptr (is-pointer-expr ctx target-expr)))
                     (if is-ptr
                       ;; Pointer access: target->field = value;
                       (ctx-emit ctx (ctx-str ctx target-c (ctx-str ctx "->" (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))
@@ -672,7 +658,7 @@
                                     (ctx-str ctx "(*" (ctx-str ctx inner-c ").")))
                                   ;; Check if pointer
                                   (let ((target-c (transpile-expr ctx target-expr))
-                                        (is-ptr (is-pointer-target ctx target-expr)))
+                                        (is-ptr (is-pointer-expr ctx target-expr)))
                                     (if is-ptr
                                       (ctx-str ctx target-c "->")
                                       (ctx-str ctx target-c "."))))))
