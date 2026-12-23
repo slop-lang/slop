@@ -8,7 +8,7 @@
 (module infer
   (export
     infer-expr infer-fn-body check-match-patterns
-    resolve-complex-type-expr resolve-simple-type)
+    resolve-complex-type-expr resolve-simple-type bind-param-from-form)
 
   (import parser (SExpr SExprList SExprSymbol SExprString SExprNumber is-form
                   sexpr-line sexpr-col

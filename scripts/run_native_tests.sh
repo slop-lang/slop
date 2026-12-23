@@ -1203,6 +1203,45 @@ run_negative_build_test "$LPMN/unknown_mode.slop" "lambda-param-mode-unknown" \
 run_negative_build_test "$LPMN/mut_list.slop" "lambda-param-mode-mut-list" \
     "mut_list.slop:11:26: error: 'mut' is not allowed on parameter 'xs' - a copy of a List, Map or Set shares the caller's storage; use (Ptr (List T)) to change the caller's list" \
     -I "$LPMN"
+# `check --expr EXPR --params PARAMS` is what `slop check-hole -p` and the hole
+# filler check a candidate expression with. It binds each parameter the way fn
+# binds its own, so a mode is read as a mode: (mut n Int) used to bind a
+# variable mut of type n, and any hole in a function with a mode failed with
+# "Unknown type: n" (#316). The Python callers strip modes before they call,
+# so only a direct call reaches this; both binaries carry the expression mode.
+run_check_params_test() {
+    local name="$1" params="$2" expr="$3" expected="$4"
+    local tool sub output
+    for tool in slop-compiler slop-checker; do
+        sub=""
+        [ "$tool" = "slop-compiler" ] && sub="check"
+        echo -n "Testing check-params-$name ($tool)... "
+        output=$("$REPO_ROOT/bin/$tool" $sub --expr "$expr" --type Int --params "$params" 2>&1)
+        if echo "$output" | grep -qF -- "$expected"; then
+            echo -e "${GREEN}PASS${NC}"
+            PASS_COUNT=$((PASS_COUNT + 1))
+        else
+            echo -e "${RED}FAIL${NC}"
+            echo "  expected: $expected"
+            echo "  got:      $output" | head -3
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        fi
+    done
+}
+CHECK_PARAMS_OK='{"valid":true,"inferred_type":"Int","expected_type":"Int","diagnostics":[]}'
+run_check_params_test "plain" '((n Int))' '(+ n 1)' "$CHECK_PARAMS_OK"
+run_check_params_test "mut" '((mut n Int))' '(+ n 1)' "$CHECK_PARAMS_OK"
+run_check_params_test "in-after-plain" '((s String) (in n Int))' '(+ n (string-len s))' "$CHECK_PARAMS_OK"
+run_check_params_test "mut-compound-type" '((mut o (Option Int)))' '(match o ((some v) v) ((none) 0))' "$CHECK_PARAMS_OK"
+run_check_params_test "mut-is-assignable" '((mut n Int))' '(do (set! n 2) n)' "$CHECK_PARAMS_OK"
+run_check_params_test "plain-is-read-only" '((n Int))' '(do (set! n 2) n)' \
+    "cannot assign to parameter 'n' - it is read-only"
+run_check_params_test "out" '((out n Int))' 'n' \
+    "'out' parameter 'n' is not supported - use a (Ptr T) parameter and pass (addr x)"
+run_check_params_test "unknown-mode" '((ref n Int))' 'n' \
+    "unknown parameter mode 'ref' - write (name Type) or (mut name Type)"
+run_check_params_test "mut-list" '((mut xs (List Int)))' '(cast Int (list-len xs))' \
+    "'mut' is not allowed on parameter 'xs'"
 # A Map or Set alias is the type it names: an inferred (Map String Int) passes
 # where Ids is expected (#197). The build ignores that checker error, so only
 # the check catches it.
