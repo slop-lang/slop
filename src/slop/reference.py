@@ -1135,6 +1135,9 @@ All variants must be covered, or use wildcard (_).
 The checker warns about a non-exhaustive match.
 Literal arms over Int or String need a wildcard. A match whose value is used
 aborts ("non-exhaustive match reached") on a value no arm covers.
+Put the wildcard arm last: an arm after it can never match, and is an error
+in a literal, enum, Option or Result match used as a statement or as a
+function's value.
 """,
 
     'mistakes': """## Common Mistakes

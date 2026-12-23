@@ -826,6 +826,26 @@ boolean_on_string_payload|boolean_on_string_payload.slop:10:14: error: a boolean
 string_on_second_payload|string_on_second_payload.slop:10:16: error: a string literal pattern cannot match the payload of 'kv', which is Int
 MP_CASES
 
+# An arm after a catch-all (_ or else) closed the if-chain twice: `} else if`
+# with no `if` before it, which only cc rejected (#151). The transpiler reports
+# it, at the arm, in the lowerings that emitted it; `slop check` has no error
+# for it yet, so these are build tests only. The last case is a multi-module
+# build. Catch-all last, and the used-value match that still builds, are
+# tests/test_match_catch_all_order.slop.
+while IFS='|' read -r ao_name ao_expected <&3; do
+    run_negative_build_test "$MPN/$ao_name.slop" "match-arm-order-$ao_name" \
+        "$ao_name.slop:$ao_expected: error: an arm after a catch-all (_ or else) can never match" -I "$MPN"
+done 3<<'ARM_ORDER_CASES'
+arm_after_else|10:7
+arm_after_wildcard_string|9:7
+arm_after_wildcard_enum|11:7
+arm_after_wildcard_option|8:7
+arm_after_wildcard_result|18:7
+arm_after_wildcard_payload_literal|11:7
+wildcard_after_wildcard|11:9
+arm_after_wildcard_mm|12:7
+ARM_ORDER_CASES
+
 # map-len / set-len count the collection they name; the checker rejects the
 # other one, and a well-typed use checks clean.
 run_negative_check_test "$REPO_ROOT/tests/collection-len-negative/map_len_of_set.slop" "map-len-of-set" \

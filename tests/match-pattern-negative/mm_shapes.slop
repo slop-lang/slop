@@ -1,0 +1,11 @@
+;; Imported by arm_after_wildcard_mm.slop, to make that build multi-module.
+(module mm_shapes
+  (export side-count)
+
+  (fn side-count ((name String))
+    (@intent "Sides of a named shape, 0 when unknown")
+    (@spec ((String) -> Int))
+    (match name
+      ("triangle" 3)
+      ("square" 4)
+      (_ 0))))

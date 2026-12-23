@@ -1,0 +1,16 @@
+;; A union match with a literal in a payload is an if-chain as well (#151).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn code ((t Tok))
+    (@intent "A variant arm after the wildcard")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((num 1) 1)
+      (_ 0)
+      ((word "a") 2)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Tok num 0))))

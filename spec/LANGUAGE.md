@@ -640,6 +640,12 @@ needs a wildcard. A match whose value is used (a `let` initializer, an argument,
 a return) that meets a value no arm covers aborts with
 `SLOP: non-exhaustive match reached`; it never yields a default.
 
+**Arm order**: A wildcard arm goes last. An arm written after one can never
+match. Where the match lowers to an if-chain (literal, quoted enum, `Option`
+and `Result` arms, and union arms with a literal in a payload) and is used as
+a statement or as a function's value, that arm is an error:
+`an arm after a catch-all (_ or else) can never match`.
+
 ## 4. Module System
 
 ```

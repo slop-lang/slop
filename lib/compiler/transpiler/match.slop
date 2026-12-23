@@ -284,7 +284,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))
@@ -383,7 +384,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))
@@ -557,7 +559,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((pattern-tag (get-pattern-tag pattern)))
@@ -745,6 +748,26 @@
   ;; ============================================================
   ;; Else Branch
   ;; ============================================================
+
+  (fn arm-after-catch-all ((ctx (Ptr TranspileContext)) (arm (Ptr SExpr)) (has-else Bool))
+    (@intent "Report an if-chain arm that follows a catch-all arm; true when it did, so the caller emits nothing for it")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr) Bool) -> Bool))
+    (@pre {ctx != nil})
+    (@pre {arm != nil})
+    ;; A catch-all arm closes an if-chain with `{` or `} else {`. The arm after
+    ;; it then emitted `} else if (...) {` or a second `} else {` with no `if`
+    ;; left to attach to, which only cc rejected (#151). The arm is unreachable,
+    ;; so it is reported rather than lowered.
+    ;;
+    ;; This is here and not in the checker because only these statement
+    ;; lowerings fail. A match whose value is used is lowered in expr.slop and
+    ;; builds, as does a switch, where `default:` may come first; the checker
+    ;; cannot tell a statement match from a used one, and rejecting them all
+    ;; would reject programs that build and run.
+    (when has-else
+      (ctx-add-error-at ctx "an arm after a catch-all (_ or else) can never match"
+                        (ctx-sexpr-line arm) (ctx-sexpr-col arm)))
+    has-else)
 
   (fn emit-match-fallthrough-trap ((ctx (Ptr TranspileContext)) (is-return Bool) (has-else Bool))
     (@intent "Trap the path where a return-position match matched none of its arms (#86)")
@@ -2173,7 +2196,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))

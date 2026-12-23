@@ -1,0 +1,15 @@
+;; A catch-all arm closes the if-chain a literal match lowers to, so the arm
+;; after it emitted `} else if (...) {` with no `if` before it, and only cc
+;; said so (#151). The arm can never match; that is the error.
+(module main
+  (fn code ((n Int))
+    (@intent "else first, then a numeric literal")
+    (@spec ((Int) -> Int))
+    (match n
+      (else 0)
+      (1 1)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code 0)))
