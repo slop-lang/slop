@@ -1,0 +1,118 @@
+(module test-some-map-set-new
+  (@intent "(some (map-new ...)) and (some (set-new ...)) infer their Option type in any position")
+
+  ;; (some X) infers its Option type from X's head. map-new and set-new are
+  ;; builtins, in neither the function registry nor the type registry, so the
+  ;; inference stopped with "Unknown function 'map-new' for Option type
+  ;; inference" (#141). Both are a slop_map*, and their Option is the one an
+  ;; (Option (Map K V)) or (Option (Set T)) annotation names.
+  ;;
+  ;; This module annotates that type, as a parameter, a return and a field,
+  ;; so it checks that the inferred Option is the declared one.
+  ;; test_some_map_set_new_inferred.slop has no annotation to lean on.
+
+  (type MapBox (record (m (Option (Map String Int))) (tag Int)))
+  (type SetBox (record (s (Option (Set Int))) (tag Int)))
+
+  (fn map-size ((o (Option (Map String Int))))
+    (@intent "Entries of an optional map, -1 for none")
+    (@spec (((Option (Map String Int))) -> Int))
+    (match o
+      ((some m) (cast Int (map-len m)))
+      ((none) -1)))
+
+  (fn set-size ((o (Option (Set Int))))
+    (@intent "Elements of an optional set, -1 for none")
+    (@spec (((Option (Set Int))) -> Int))
+    (match o
+      ((some s) (cast Int (set-len s)))
+      ((none) -1)))
+
+  (fn fill ((o (Option (Map String Int))))
+    (@intent "Put through the Option: the map inside is the one that was built")
+    (@spec (((Option (Map String Int))) -> Int))
+    (match o
+      ((some m)
+        (do
+          (map-put m "a" 1)
+          (map-put m "b" 2)
+          (cast Int (map-len m))))
+      ((none) -1)))
+
+  (fn check-argument-position ()
+    (@intent "The issue's form: the builtin under some as a call argument")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0))
+        (when (!= (map-size (some (map-new arena String Int))) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (set-size (some (set-new arena Int))) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (fill (some (map-new arena String Int))) 2)
+          (set! fails (+ fails 1)))
+        fails)))
+
+  (fn map-or-none ((arena Arena) (want Bool))
+    (@intent "The builtin under some against a declared return type")
+    (@spec ((Arena Bool) -> (Option (Map String Int))))
+    (@alloc arena)
+    (if want (some (map-new arena String Int)) (none)))
+
+  (fn set-or-none ((arena Arena) (want Bool))
+    (@intent "The builtin under some against a declared return type")
+    (@spec ((Arena Bool) -> (Option (Set Int))))
+    (@alloc arena)
+    (if want (some (set-new arena Int)) (none)))
+
+  (fn check-return-position ()
+    (@intent "Return position, for both builtins and both arms")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0))
+        (when (!= (map-size (map-or-none arena true)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (map-size (map-or-none arena false)) -1)
+          (set! fails (+ fails 1)))
+        (when (!= (set-size (set-or-none arena true)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (set-size (set-or-none arena false)) -1)
+          (set! fails (+ fails 1)))
+        fails)))
+
+  (fn check-record-field ()
+    (@intent "The builtin under some as a record field's value")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0)
+            (mb (MapBox (some (map-new arena String Int)) 1))
+            (sb (SetBox (some (set-new arena Int)) 2)))
+        (when (!= (map-size (. mb m)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (set-size (. sb s)) 0)
+          (set! fails (+ fails 1)))
+        fails)))
+
+  (fn check-let-initialiser ()
+    (@intent "A let-bound Option of each builtin, then passed on")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0)
+            (om (some (map-new arena String Int)))
+            (os (some (set-new arena Int))))
+        (when (!= (fill om) 2)
+          (set! fails (+ fails 1)))
+        (when (!= (map-size om) 2)
+          (set! fails (+ fails 1)))
+        (when (!= (set-size os) 0)
+          (set! fails (+ fails 1)))
+        fails)))
+
+  (fn main ()
+    (@intent "Entry point: non-zero exit if any position inferred wrongly")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (set! fails (+ fails (check-argument-position)))
+      (set! fails (+ fails (check-return-position)))
+      (set! fails (+ fails (check-record-field)))
+      (set! fails (+ fails (check-let-initialiser)))
+      fails)))

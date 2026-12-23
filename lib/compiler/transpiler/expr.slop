@@ -1571,6 +1571,16 @@
                           (do
                             (ctx-add-error-at ctx (ctx-str3 ctx "'" op "' names no element type for Option type inference") line col)
                             "__type_error__"))))
+                    ;; (map-new arena K V) and (set-new arena T) are both a
+                    ;; slop_map*, whatever K, V and T are, and their option is
+                    ;; named from it as to-c-type names (Option (Map K V)):
+                    ;; slop_option_map_ptr. It is declared here, over the type
+                    ;; it is named from, so that it exists when no annotation
+                    ;; in the module names it (#141).
+                    ((or (string-eq op "map-new") (string-eq op "set-new"))
+                      (let ((option-type (ctx-str ctx "slop_option_" (ctx-type-id ctx "slop_map*"))))
+                        (ctx-register-option-type ctx "slop_map*" option-type)
+                        option-type))
                     ;; Check function registry for return type
                     (else
                       (match (ctx-lookup-func ctx op)
