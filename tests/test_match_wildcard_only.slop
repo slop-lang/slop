@@ -1,0 +1,331 @@
+;; ============================================================
+;; Wildcard-only match (#149)
+;;
+;; A match whose only arm is a catch-all, (match s (_ 5)), has
+;; nothing to dispatch on: it evaluates the scrutinee once and
+;; yields the arm. In statement position it used to be classed
+;; as an enum match, because its patterns are all bare symbols,
+;; and lowered to switch (scrutinee) -- which cc rejects for a
+;; String, Option, Result, union or record.
+;;
+;; Covered here in return position, in statement position and in
+;; expression position, for each kind of scrutinee, along with
+;; real enum matches, bare (a switch) and quoted (an if chain),
+;; which must lower as they did.
+;; ============================================================
+
+(module test-match-wildcard-only
+  (export (main 0))
+
+  (type Color (enum red green blue))
+
+  (type Shape (union (circle Int) (square Int) (dot)))
+
+  (type Pt (record (x Int) (y Int)))
+
+  (type Counter (record (calls Int)))
+
+  ;; ----------------------------------------------------------
+  ;; Return position
+  ;; ----------------------------------------------------------
+
+  (fn ret-string ((s String))
+    (@intent "Wildcard-only match on a String, as the function body")
+    (@spec ((String) -> Int))
+    (match s (_ 5)))
+
+  (fn ret-string-else ((s String))
+    (@intent "The same with else as the catch-all")
+    (@spec ((String) -> Int))
+    (match s (else 6)))
+
+  (fn ret-option ((o (Option Int)))
+    (@intent "Wildcard-only match on an Option")
+    (@spec (((Option Int)) -> Int))
+    (match o (_ 7)))
+
+  (fn ret-result ((r (Result Int String)))
+    (@intent "Wildcard-only match on a Result")
+    (@spec (((Result Int String)) -> Int))
+    (match r (_ 8)))
+
+  (fn ret-union ((sh Shape))
+    (@intent "Wildcard-only match on a union")
+    (@spec ((Shape) -> Int))
+    (match sh (_ 9)))
+
+  (fn ret-record ((p Pt))
+    (@intent "Wildcard-only match on a record")
+    (@spec ((Pt) -> Int))
+    (match p (_ 10)))
+
+  (fn ret-int ((n Int))
+    (@intent "Wildcard-only match on an Int")
+    (@spec ((Int) -> Int))
+    (match n (_ 11)))
+
+  (fn ret-enum ((c Color))
+    (@intent "Wildcard-only match on an enum")
+    (@spec ((Color) -> Int))
+    (match c (_ 12)))
+
+  ;; ----------------------------------------------------------
+  ;; Statement position: the match is not the function's value
+  ;; ----------------------------------------------------------
+
+  (fn stmt-string ((s String))
+    (@intent "Wildcard-only match on a String as a statement, with a two-form arm")
+    (@spec ((String) -> Int))
+    (let ((mut n 0)
+          (mut m 0))
+      (match s
+        (_ (set! n 13)
+           (set! m 100)))
+      (+ n m)))
+
+  (fn stmt-option ((o (Option Int)))
+    (@intent "Wildcard-only match on an Option as a statement")
+    (@spec (((Option Int)) -> Int))
+    (let ((mut n 0))
+      (match o (else (set! n 14)))
+      n))
+
+  (fn stmt-result ((r (Result Int String)))
+    (@intent "Wildcard-only match on a Result as a statement")
+    (@spec (((Result Int String)) -> Int))
+    (let ((mut n 0))
+      (match r (_ (set! n 15)))
+      n))
+
+  (fn stmt-union ((sh Shape))
+    (@intent "Wildcard-only match on a union as a statement")
+    (@spec ((Shape) -> Int))
+    (let ((mut n 0))
+      (match sh (_ (set! n 16)))
+      n))
+
+  (fn stmt-record ((p Pt))
+    (@intent "Wildcard-only match on a record as a statement")
+    (@spec ((Pt) -> Int))
+    (let ((mut n 0))
+      (match p (_ (set! n 17)))
+      n))
+
+  (fn stmt-int ((k Int))
+    (@intent "Wildcard-only match on an Int as a statement")
+    (@spec ((Int) -> Int))
+    (let ((mut n 0))
+      (match k (_ (set! n 18)))
+      n))
+
+  (fn stmt-enum ((c Color))
+    (@intent "Wildcard-only match on an enum as a statement")
+    (@spec ((Color) -> Int))
+    (let ((mut n 0))
+      (match c (_ (set! n 19)))
+      n))
+
+  (fn stmt-break ((s String))
+    (@intent "A break in a wildcard-only arm leaves the enclosing loop")
+    (@spec ((String) -> Int))
+    (let ((mut laps 0))
+      (while (< laps 10)
+        (set! laps (+ laps 1))
+        (match s (_ (break))))
+      laps))
+
+  ;; ----------------------------------------------------------
+  ;; Expression position
+  ;; ----------------------------------------------------------
+
+  (fn expr-string ((s String))
+    (@intent "Wildcard-only match on a String in a let initializer")
+    (@spec ((String) -> Int))
+    (let ((r (match s (_ 20))))
+      r))
+
+  (fn expr-option ((o (Option Int)))
+    (@intent "Wildcard-only match on an Option in a let initializer")
+    (@spec (((Option Int)) -> Int))
+    (let ((r (match o (_ 21))))
+      r))
+
+  (fn expr-result ((r (Result Int String)))
+    (@intent "Wildcard-only match on a Result as an operand")
+    (@spec (((Result Int String)) -> Int))
+    (+ 20 (match r (else 2))))
+
+  (fn expr-union ((sh Shape))
+    (@intent "Wildcard-only match on a union in a let initializer")
+    (@spec ((Shape) -> Int))
+    (let ((r (match sh (_ 23))))
+      r))
+
+  (fn expr-record ((p Pt))
+    (@intent "Wildcard-only match on a record in a let initializer")
+    (@spec ((Pt) -> Int))
+    (let ((r (match p (_ 24))))
+      r))
+
+  (fn expr-int ((n Int))
+    (@intent "Wildcard-only match on an Int in a let initializer")
+    (@spec ((Int) -> Int))
+    (let ((r (match n (_ 25))))
+      r))
+
+  (fn expr-enum ((c Color))
+    (@intent "Wildcard-only match on an enum in a let initializer")
+    (@spec ((Color) -> Int))
+    (let ((r (match c (_ 26))))
+      r))
+
+  ;; ----------------------------------------------------------
+  ;; The scrutinee runs once
+  ;; ----------------------------------------------------------
+
+  (fn bump ((c (Ptr Counter)) (s String))
+    (@intent "Return s, counting the call")
+    (@spec (((Ptr Counter) String) -> String))
+    (set! c calls (+ (. c calls) 1))
+    s)
+
+  (fn once-ret ((c (Ptr Counter)))
+    (@intent "A call in the scrutinee of a wildcard-only match, in return position")
+    (@spec (((Ptr Counter)) -> Int))
+    (match (bump c "a") (_ 1)))
+
+  (fn once-stmt ((c (Ptr Counter)))
+    (@intent "The same in statement position")
+    (@spec (((Ptr Counter)) -> Int))
+    (let ((mut n 0))
+      (match (bump c "b") (_ (set! n 1)))
+      n))
+
+  (fn once-expr ((c (Ptr Counter)))
+    (@intent "The same in expression position")
+    (@spec (((Ptr Counter)) -> Int))
+    (let ((r (match (bump c "c") (_ 1))))
+      r))
+
+  (fn scrutinee-once ()
+    (@intent "Each of the three positions calls its scrutinee exactly once")
+    (@spec (() -> Bool))
+    (let ((mut c (record-new Counter (calls 0))))
+      (let ((total (+ (once-ret (addr c)) (once-stmt (addr c)) (once-expr (addr c)))))
+        (and (== total 3) (== (. c calls) 3)))))
+
+  ;; ----------------------------------------------------------
+  ;; Real enum matches are still enum matches
+  ;; ----------------------------------------------------------
+
+  (fn enum-all ((c Color))
+    (@intent "Every variant named, no catch-all")
+    (@spec ((Color) -> Int))
+    (match c
+      (red 1)
+      (green 2)
+      (blue 3)))
+
+  (fn enum-wild ((c Color))
+    (@intent "One variant and a trailing _")
+    (@spec ((Color) -> Int))
+    (match c
+      (red 1)
+      (_ 0)))
+
+  (fn enum-else ((c Color))
+    (@intent "One variant and a trailing else")
+    (@spec ((Color) -> Int))
+    (match c
+      (green 2)
+      (else 0)))
+
+  (fn enum-stmt ((c Color))
+    (@intent "An enum match as a statement, with a trailing _")
+    (@spec ((Color) -> Int))
+    (let ((mut n 0))
+      (match c
+        (blue (set! n 3))
+        (_ (set! n 9)))
+      n))
+
+  (fn enum-expr ((c Color))
+    (@intent "An enum match in a let initializer, with a trailing else")
+    (@spec ((Color) -> Int))
+    (let ((r (match c (red 1) (green 2) (else 0))))
+      r))
+
+  (fn quoted-all ((c Color))
+    (@intent "Quoted variants, no catch-all")
+    (@spec ((Color) -> Int))
+    (match c
+      ('red 1)
+      ('green 2)
+      ('blue 3)))
+
+  (fn quoted-wild ((c Color))
+    (@intent "A quoted variant and a trailing _, as a statement")
+    (@spec ((Color) -> Int))
+    (let ((mut n 0))
+      (match c
+        ('blue (set! n 3))
+        (_ (set! n 9)))
+      n))
+
+  (fn four-ok ()
+    (@intent "An ok Result to match on")
+    (@spec (() -> (Result Int String)))
+    (ok 4))
+
+  (fn check ((got Int) (want Int))
+    (@intent "0 when got is want, else 1")
+    (@spec ((Int Int) -> Int))
+    (if (== got want) 0 1))
+
+  (fn main ()
+    (@intent "Exit with the number of failed checks")
+    (@spec (() -> Int))
+    (let ((o (some 4))
+          (r (four-ok))
+          (sh (Shape (circle 4)))
+          (p (record-new Pt (x 1) (y 2))))
+      (+ (check (ret-string "a") 5)
+         (check (ret-string-else "a") 6)
+         (check (ret-option o) 7)
+         (check (ret-option none) 7)
+         (check (ret-result r) 8)
+         (check (ret-union sh) 9)
+         (check (ret-record p) 10)
+         (check (ret-int 3) 11)
+         (check (ret-enum 'green) 12)
+         (check (stmt-string "a") 113)
+         (check (stmt-option o) 14)
+         (check (stmt-result r) 15)
+         (check (stmt-union sh) 16)
+         (check (stmt-record p) 17)
+         (check (stmt-int 3) 18)
+         (check (stmt-enum 'blue) 19)
+         (check (stmt-break "a") 1)
+         (check (expr-string "a") 20)
+         (check (expr-option o) 21)
+         (check (expr-result r) 22)
+         (check (expr-union sh) 23)
+         (check (expr-record p) 24)
+         (check (expr-int 3) 25)
+         (check (expr-enum 'red) 26)
+         (if (scrutinee-once) 0 1)
+         (check (enum-all 'red) 1)
+         (check (enum-all 'green) 2)
+         (check (enum-all 'blue) 3)
+         (check (enum-wild 'red) 1)
+         (check (enum-wild 'blue) 0)
+         (check (enum-else 'green) 2)
+         (check (enum-else 'red) 0)
+         (check (enum-stmt 'blue) 3)
+         (check (enum-stmt 'red) 9)
+         (check (enum-expr 'green) 2)
+         (check (enum-expr 'blue) 0)
+         (check (quoted-all 'red) 1)
+         (check (quoted-all 'blue) 3)
+         (check (quoted-wild 'blue) 3)
+         (check (quoted-wild 'green) 9)))))

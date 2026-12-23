@@ -74,21 +74,29 @@
       (or has-ok has-error)))
 
   (fn is-enum-match ((patterns (List (Ptr SExpr))))
-    (@intent "Check if patterns are enum match (simple symbols)")
+    (@intent "Check if patterns are enum match: all bare symbols, at least one not a catch-all")
     (@spec (((List (Ptr SExpr))) -> Bool))
-    ;; If all patterns are symbols (not lists), it's enum match
+    ;; A catch-all (_ or else) is a bare symbol too, so a match with nothing but
+    ;; catch-alls used to count as an enum match whatever its scrutinee was, and
+    ;; lowered to switch (scrutinee): cc rejected that for a String, Option,
+    ;; Result, union or record (#149). Such a match names no variant, so there
+    ;; is nothing to switch on. It goes to the if/else lowering instead, where
+    ;; a catch-all arm is a bare block after the scrutinee has been evaluated.
     (let ((len (list-len patterns))
           (mut all-symbols true)
+          (mut names-variant false)
           (mut i 0))
       (while (and (< i len) all-symbols)
         (match (list-get patterns i)
           ((some pat-expr)
             (match (deref pat-expr)
-              ((sym _) (do))  ;; Still true
+              ((sym s)
+                (when (not (or (string-eq (. s name) "_") (string-eq (. s name) "else")))
+                  (set! names-variant true)))
               (else (set! all-symbols false))))
           ((none) (do)))
         (set! i (+ i 1)))
-      all-symbols))
+      (and all-symbols names-variant)))
 
   (fn is-literal-match ((patterns (List (Ptr SExpr))))
     (@intent "Check if patterns are literal match (numbers/strings)")
