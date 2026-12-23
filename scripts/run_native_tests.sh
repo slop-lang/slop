@@ -1258,6 +1258,7 @@ while IFS='|' read -r cr_name cr_expected <&3; do
     run_negative_build_test "$CRN/$cr_name.slop" "checker-reject-build-$cr_name" "$cr_expected"
 done 3<<'CRN_CASES'
 unwrap_result|unwrap_result.slop:12:8: error: 'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))
+list_no_type|list_no_type.slop:8:23: error: a list literal needs its element type before its elements, as in (list Int 1 2 3)
 CRN_CASES
 
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.

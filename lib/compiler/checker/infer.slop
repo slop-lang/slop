@@ -12,7 +12,8 @@
 
   (import parser (SExpr SExprList SExprSymbol SExprString SExprNumber is-form
                   sexpr-line sexpr-col
-                  sexpr-list-len sexpr-list-get sexpr-is-list sexpr-get-symbol-name))
+                  sexpr-list-len sexpr-list-get sexpr-is-list sexpr-get-symbol-name
+                  sexpr-is-number sexpr-is-string))
   (import types (ResolvedType ResolvedTypeKind ResolvedVariant ResolvedField
                  FnSignature ParamInfo
                  resolved-type-new resolved-type-set-inner resolved-type-set-inner2
@@ -1728,6 +1729,7 @@
                     ;; a (List Type), the type being the first item (#362)
                     ((string-eq op "list")
                       (do (infer-builtin-args-before env expr (literal-arena-option-at env op items line col))
+                          (check-list-literal-type env items line col)
                           (let ((arena (env-arena env))
                                 (list-type (resolved-type-new arena 'rk-list "List" (none) "slop_list_t*"))
                                 (elem-type (list-elem-type-arg env items 1)))
@@ -2167,6 +2169,25 @@
               nil
               (resolve-simple-type env tname)))))
       ((none) nil)))
+
+  (fn check-list-literal-type ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Report a list literal that has a value where its element type belongs")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; The element type is required and never inferred: the transpiler reads the
+    ;; first item as the type whatever it is, so (list 1 2 3) became a list of
+    ;; void* holding 2 and 3, and cc reported the assignments (#300). A number
+    ;; or a string is never a type. A symbol or a form may be one, and is left
+    ;; to type resolution.
+    (match (list-get items 1)
+      ((some first)
+        (when (or (sexpr-is-number first) (sexpr-is-string first))
+          (let ((has-pos (> (sexpr-line first) 0)))
+            (env-add-error env
+              "a list literal needs its element type before its elements, as in (list Int 1 2 3)"
+              (if has-pos (sexpr-line first) line)
+              (if has-pos (sexpr-col first) col)))))
+      ((none) (do))))
 
   (fn infer-arith-expr ((env (Ptr TypeEnv)) (op String) (items (List (Ptr SExpr)))
                         (line Int) (col Int))
