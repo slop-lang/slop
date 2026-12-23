@@ -44,7 +44,7 @@
                    ctx-register-struct-key-type ctx-get-struct-key-types ctx-lookup-value-key-type
                    ctx-get-deferred-lambdas ctx-clear-deferred-lambdas
                    ctx-start-function-buffer ctx-stop-function-buffer ctx-flush-function-buffer))
-  (import ctype (to-c-type to-c-name is-builtin-c-type is-container-c-type param-slop-type-string))
+  (import ctype (to-c-type to-c-name is-builtin-c-type is-container-c-type is-non-integer-range-base param-slop-type-string))
   (import emit (emit-standard-includes emit-include))
   (import defn (transpile-type transpile-function transpile-const is-const-form emit-forward-declaration
                 is-ffi-form is-ffi-struct-form transpile-ffi transpile-ffi-struct
@@ -227,6 +227,17 @@
                               ;; (type Id U32): what a key field typed Id hashes as
                               (match (deref body-expr)
                                 ((sym _) (ctx-register-plain-type-alias ctx type-name slop-type-str))
+                                ;; (type Name (String 1 .. 50)) names a String as
+                                ;; (type Name String) does: the range is not enforced (#338)
+                                ((lst body-lst)
+                                  (match (list-get (. body-lst items) 0)
+                                    ((some head)
+                                      (match (deref head)
+                                        ((sym head-sym)
+                                          (when (is-non-integer-range-base (. head-sym name))
+                                            (ctx-register-plain-type-alias ctx type-name (. head-sym name))))
+                                        (else (do))))
+                                    ((none) (do))))
                                 (else (do)))
                               ;; Register whatever containers the alias body names.
                               ;; This used to run only for (Map ...) and (Set ...),
@@ -2414,13 +2425,14 @@
   ;; ============================================================
 
   (fn is-range-type-body ((body-expr (Ptr SExpr)))
-    (@intent "Check if type body is a range type like (Int 0 .. 100)")
+    (@intent "Check if type body is an integer range type like (Int 0 .. 100)")
     (@spec (((Ptr SExpr)) -> Bool))
     (@pre {body-expr != nil})
     (match (deref body-expr)
       ((lst lst)
         (let ((items (. lst items))
               (len (list-len items))
+              (mut int-base true)
               (mut found-dots false)
               (mut i 0))
           ;; Look for '..' symbol in the items
@@ -2429,12 +2441,15 @@
               ((some item)
                 (match (deref item)
                   ((sym sym)
+                    ;; (String 1 .. 50) is a String, not an integer (#338)
+                    (when (and (== i 0) (is-non-integer-range-base (. sym name)))
+                      (set! int-base false))
                     (when (string-eq (. sym name) "..")
                       (set! found-dots true)))
                   (else (do))))
               ((none) (do)))
             (set! i (+ i 1)))
-          found-dots))
+          (and found-dots int-base)))
       (else false)))
 
   (type RangeBoundsHeader (record

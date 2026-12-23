@@ -18,7 +18,7 @@
     ;; Type category predicates
     is-int-type is-float-type is-bool-type is-numeric-type
     ;; Range type handling
-    range-type-to-c-type
+    range-type-to-c-type is-non-integer-range-base
     ;; C keyword check
     is-c-keyword
     ;; Type variable detection
@@ -659,6 +659,25 @@
   ;; ============================================================
   ;; Range Type Handling
   ;; ============================================================
+
+  (fn is-non-integer-range-base ((name String))
+    (@intent "Whether a range form with this base holds no integers, so it lowers as the base type itself")
+    (@spec ((String) -> Bool))
+    (@pure)
+    ;; (String 1 .. 50) is a slop_string and (Float 0.0 .. 1.0) a double: the
+    ;; bounds are not enforced (the checker says so) and they do not pick a C
+    ;; integer type, which is what a named alias of one used to get (#338).
+    (@example ("String") -> true)
+    (@example ("Bytes") -> true)
+    (@example ("Float") -> true)
+    (@example ("Int") -> false)
+    (@example ("U8") -> false)
+    (@example ("Pct") -> false)
+    (or (string-eq name "String")
+        (string-eq name "Bytes")
+        (string-eq name "Float")
+        (string-eq name "F32")
+        (string-eq name "F64")))
 
   (fn range-type-to-c-type ((arena Arena) (items (List (Ptr SExpr))) (len Int))
     (@intent "Convert (Int min .. max) range type to smallest C type")

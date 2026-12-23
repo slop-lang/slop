@@ -36,7 +36,7 @@
                    ctx-set-current-fn-c-name ctx-clear-current-fn-c-name
                    ctx-add-error-at ctx-sexpr-line ctx-sexpr-col ctx-list-first-line ctx-list-first-col
                    ctx-type-id))
-  (import ctype (to-c-type to-c-name is-builtin-c-type is-int-type param-slop-type-string))
+  (import ctype (to-c-type to-c-name is-builtin-c-type is-int-type is-non-integer-range-base param-slop-type-string))
   (import stmt (transpile-stmt))
   (import expr (transpile-expr resolve-type-alias escape-c-string))
   (import strlib (starts-with ends-with substring replace string-build))
@@ -829,13 +829,14 @@
   ;; ============================================================
 
   (fn is-range-type ((type-expr (Ptr SExpr)))
-    (@intent "Check if type expression is a range type like (Int 0 .. 100)")
+    (@intent "Check if type expression is an integer range type like (Int 0 .. 100)")
     (@spec (((Ptr SExpr)) -> Bool))
     (@pre {type-expr != nil})
     (match (deref type-expr)
       ((lst lst)
         (let ((items (. lst items))
               (len (list-len items))
+              (mut int-base true)
               (mut found-dots false)
               (mut i 0))
           ;; Look for '..' symbol in the items
@@ -844,12 +845,15 @@
               ((some item)
                 (match (deref item)
                   ((sym sym)
+                    ;; (String 1 .. 50) is a String, not an integer (#338)
+                    (when (and (== i 0) (is-non-integer-range-base (. sym name)))
+                      (set! int-base false))
                     (when (string-eq (. sym name) "..")
                       (set! found-dots true)))
                   (else (do))))
               ((none) (do)))
             (set! i (+ i 1)))
-          found-dots))
+          (and found-dots int-base)))
       (else false)))
 
   (fn parse-range-bounds ((type-expr (Ptr SExpr)))
