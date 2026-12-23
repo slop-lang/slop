@@ -1,0 +1,21 @@
+;; (some xs) names its Option type after the type of xs. For a (List T) in a
+;; @generic function there is none to name: this came out as
+;; slop_option_list___typevar_error__, which cc rejected (#182).
+
+(module main
+  (fn count-some ((xs (List T)))
+    (@intent "Wrap the list in an Option and count it back out")
+    (@generic (T))
+    (@spec (((List T)) -> Int))
+    (let ((o (some xs)))
+      (match o
+        ((some ys) (list-len ys))
+        ((none) 0))))
+
+  (fn main ()
+    (@intent "Build must fail")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((xs (list-new arena Int)))
+        (list-push xs 40)
+        (count-some xs)))))

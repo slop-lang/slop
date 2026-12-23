@@ -910,6 +910,14 @@ echo ""
 run_negative_check_test "$REPO_ROOT/tests/generic-negative/first_or.slop" "generic-return-specialised" \
     "first_or.slop:21:9: error: argument 1 to 'string-len': expected String, got Int"
 
+# A @generic body is emitted once, with T unresolved. Where the transpiler
+# needs the C type of a value whose type names T it says so; it used to write
+# the type as __typevar_error__ and leave cc to reject the generated C (#182).
+run_negative_build_test "$REPO_ROOT/tests/generic-negative/list_get.slop" "generic-list-get" \
+    "list_get.slop:11:22: error: list-get on a (List T) inside a @generic function is not supported yet"
+run_negative_build_test "$REPO_ROOT/tests/generic-negative/some_list.slop" "generic-some-list" \
+    "some_list.slop:10:20: error: some of a (List T) inside a @generic function is not supported yet"
+
 # Arithmetic operands (#264). They were inferred and thrown away, and the
 # result was always Int, so (+ n "x") reached cc. A build drops checker
 # diagnostics (#93), so these run `slop check` only.

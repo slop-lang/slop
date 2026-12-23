@@ -1,0 +1,131 @@
+;; ============================================================
+;; What a @generic function body can do today (#182)
+;;
+;; A generic body is emitted once, with its type variable erased
+;; to Int. list-get on a (List T) and (some xs) of a (List T) are
+;; refused by the transpiler -- see tests/generic-negative -- since
+;; the checker's type for them names T and there is no C type for
+;; that. Everything here is what a generic body could already do
+;; and must go on doing, plus one case that used to reach cc with
+;; the same undeclared name: a let in expression position binding
+;; a T, whose (some y) now gets its type the way the same let in
+;; statement position always has.
+;; ============================================================
+
+(module test-generic-body
+  (export (main 0))
+
+  (fn choose ((a T) (b T) (first Bool))
+    (@intent "Pick one of two values of the same type")
+    (@generic (T))
+    (@spec ((T T Bool) -> T))
+    (if first a b))
+
+  (fn wrap ((x T))
+    (@intent "some of a T, returned as an Option T")
+    (@generic (T))
+    (@spec ((T) -> (Option T)))
+    (some x))
+
+  (fn wrap-local ((x T))
+    (@intent "some of a T bound by a let")
+    (@generic (T))
+    (@spec ((T) -> (Option T)))
+    (let ((o (some x)))
+      o))
+
+  (fn wrap-inner ((x T))
+    (@intent "some of a T that a let in expression position bound")
+    (@generic (T))
+    (@spec ((T) -> (Option T)))
+    (let ((z (let ((y x)) (some y))))
+      z))
+
+  (fn copy-inner ((x T))
+    (@intent "A T bound, mutably, by a let in expression position")
+    (@generic (T))
+    (@spec ((T) -> T))
+    (let ((z (let ((mut y x)) (set! y x) y)))
+      z))
+
+  (fn get-or ((o (Option T)) (dflt T))
+    (@intent "Match on an Option T parameter")
+    (@generic (T))
+    (@spec (((Option T) T) -> T))
+    (match o
+      ((some x) x)
+      ((none) dflt)))
+
+  (fn wrap-ok ((x T))
+    (@intent "ok of a T")
+    (@generic (T))
+    (@spec ((T) -> (Result T String)))
+    (ok x))
+
+  (fn count ((xs (List T)))
+    (@intent "for-each over a List T")
+    (@generic (T))
+    (@spec (((List T)) -> Int))
+    (let ((mut n 0))
+      (for-each (x xs)
+        (set! n (+ n 1)))
+      n))
+
+  (fn first ((xs (List T)))
+    (@intent "Index a List T")
+    (@generic (T))
+    (@spec (((List T)) -> T))
+    (@ xs 0))
+
+  (fn single ((arena Arena) (x T))
+    (@intent "Build a List T")
+    (@generic (T))
+    (@spec ((Arena T) -> (List T)))
+    (let ((ys (list-new arena T)))
+      (list-push ys x)
+      ys))
+
+  (fn round-trip ((arena Arena) (x T))
+    (@intent "Push a T onto a List T local and pop it back")
+    (@generic (T))
+    (@spec ((Arena T) -> T))
+    (let ((mut ys (list-new arena T)))
+      (list-push ys x)
+      (match (list-pop ys)
+        ((some v) v)
+        ((none) x))))
+
+  (fn pop-or ((xs (Ptr (List T))) (dflt T))
+    (@intent "list-pop on the caller's List T")
+    (@generic (T))
+    (@spec (((Ptr (List T)) T) -> T))
+    (match (list-pop (deref xs))
+      ((some x) x)
+      ((none) dflt)))
+
+  (fn check ((got Int) (want Int))
+    (@intent "0 when got is want, else 1")
+    (@spec ((Int Int) -> Int))
+    (if (== got want) 0 1))
+
+  (fn main ()
+    (@intent "Exit with the number of failed checks")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut xs (list-new arena Int)))
+        (list-push xs 7)
+        (list-push xs 9)
+        (+ (check (choose 40 1 true) 40)
+           (check (get-or (wrap 41) 0) 41)
+           (check (get-or (wrap-local 42) 0) 42)
+           (check (get-or (wrap-inner 43) 0) 43)
+           (check (copy-inner 44) 44)
+           (check (get-or none 45) 45)
+           (check (match (wrap-ok 46) ((ok v) v) ((error e) 0)) 46)
+           (check (count xs) 2)
+           (check (first xs) 7)
+           (check (list-len (single arena 47)) 1)
+           (check (first (single arena 47)) 47)
+           (check (round-trip arena 48) 48)
+           (check (pop-or (addr xs) 0) 9)
+           (check (list-len xs) 1))))))

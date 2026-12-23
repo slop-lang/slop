@@ -1235,6 +1235,35 @@
         ;; No result type set - use generic
         (ctx-str3 ctx "(slop_result){ .is_ok = false, .data.err = " value-c " }"))))
 
+  (fn checker-c-type ((ctx (Ptr TranspileContext)) (rt (Ptr ResolvedType)))
+    (@intent "The C type of a checker type, or none when it names an unresolved type variable")
+    (@spec (((Ptr TranspileContext) (Ptr ResolvedType)) -> (Option String)))
+    (@pre {ctx != nil})
+    (@pre {rt != nil})
+    ;; A @generic function's body is emitted once, with its type variables
+    ;; unresolved, and resolved-type-to-c writes one as __typevar_error__.
+    ;; That is a marker, not a C type: slop_option___typevar_error__ reached
+    ;; the generated C and cc was the one to reject it (#182). Every checker
+    ;; type the transpiler turns into C goes through here, so each caller has
+    ;; to say what it does without one.
+    (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
+      (if (contains c-type "__typevar_error__")
+        none
+        (some c-type))))
+
+  (fn type-variable-unsupported ((ctx (Ptr TranspileContext)) (construct String)
+                                 (rt (Ptr ResolvedType)) (at (Ptr SExpr)))
+    (@intent "Report a construct that needs the C type of a value whose type names a type variable")
+    (@spec (((Ptr TranspileContext) String (Ptr ResolvedType) (Ptr SExpr)) -> Unit))
+    (@pre {ctx != nil})
+    (@pre {rt != nil})
+    (@pre {at != nil})
+    ;; e.g. "list-get on a (List T) inside a @generic function is not supported yet"
+    (ctx-add-error-at ctx
+      (ctx-str4 ctx construct " a " (resolved-type-to-slop-string (. (deref ctx) arena) rt)
+        " inside a @generic function is not supported yet")
+      (ctx-sexpr-line at) (ctx-sexpr-col at)))
+
   (fn infer-option-type ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)))
     (@intent "Infer the slop_option_* type for a value expression")
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
@@ -1254,8 +1283,12 @@
         (match (get-node-resolved-type val-expr)
           ((some rt)
             ;; Use resolved type to build Option type
-            (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
-              (c-type-to-option-type-name ctx c-type)))
+            (match (checker-c-type ctx rt)
+              ((some c-type) (c-type-to-option-type-name ctx c-type))
+              ((none)
+                (do
+                  (type-variable-unsupported ctx "some of" rt val-expr)
+                  "__type_error__"))))
           ((none)
             ;; Fall back to variable lookup
             (let ((name (. sym name)))
@@ -1523,9 +1556,9 @@
           "int64_t"  ;; fallback
           (substring arena chan-type (cast (Int 0 ..) prefix-len) (cast (Int 0 ..) len))))))
 
-  (fn infer-list-element-option-type ((ctx (Ptr TranspileContext)) (list-expr (Ptr SExpr)))
-    (@intent "Infer the slop_option_* type for a list element (for list-get)")
-    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+  (fn infer-list-element-option-type ((ctx (Ptr TranspileContext)) (op String) (list-expr (Ptr SExpr)))
+    (@intent "Infer the slop_option_* type for a list element, for op (list-get or list-pop)")
+    (@spec (((Ptr TranspileContext) String (Ptr SExpr)) -> String))
     (@pre {ctx != nil})
     (@pre {list-expr != nil})
     ;; Return empty string to indicate "use anonymous struct fallback"
@@ -1535,8 +1568,14 @@
         ((some rt)
           (match (. (deref rt) inner-type)
             ((some elem-type)
-              (let ((elem-c (resolved-type-to-c arena elem-type (ctx-get-module-packages ctx))))
-                (string-concat arena "slop_option_" (ctx-type-id ctx elem-c))))
+              (match (checker-c-type ctx elem-type)
+                ((some elem-c) (string-concat arena "slop_option_" (ctx-type-id ctx elem-c)))
+                ;; An element type that names a type variable has no Option
+                ;; type to name (#182)
+                ((none)
+                  (do
+                    (type-variable-unsupported ctx (ctx-str ctx op " on") rt list-expr)
+                    ""))))
             ((none) (infer-list-element-option-type-fallback ctx list-expr))))
         ((none)
           (do (ctx-warn-fallback ctx list-expr "infer-list-element-option-type")
@@ -3354,7 +3393,7 @@
                               (let ((list-c (transpile-expr ctx list-expr))
                                     (idx-c (transpile-expr ctx idx-expr))
                                     ;; Try to get the proper named option type for this list's elements
-                                    (option-type (infer-list-element-option-type ctx list-expr)))
+                                    (option-type (infer-list-element-option-type ctx op list-expr)))
                                 ;; If we have a named option type, use it; otherwise use anonymous struct
                                 (if (> (string-len option-type) 0)
                                   ;; Named option type available
@@ -3381,7 +3420,7 @@
                           (let ((mutation-ok (check-c-mutation ctx list-expr (c-mutation-path ctx list-expr) 'mut-pop))
                                 (list-c (transpile-expr ctx list-expr))
                                 ;; Try to get the proper named option type for this list's elements
-                                (option-type (infer-list-element-option-type ctx list-expr)))
+                                (option-type (infer-list-element-option-type ctx op list-expr)))
                             ;; If we have a named option type, use it; otherwise use anonymous struct
                             (if (> (string-len option-type) 0)
                               ;; Named option type available
@@ -5028,8 +5067,9 @@
     ;; But skip if the resolved type contains unresolved type variables
     (let ((checker-type (match (get-node-resolved-type expr)
                           ((some rt)
-                            (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
-                              (if (contains c-type "__typevar_error__") "" c-type)))
+                            (match (checker-c-type ctx rt)
+                              ((some c-type) c-type)
+                              ((none) "")))
                           ((none) ""))))
     (if (> (string-len checker-type) 0) checker-type
     (do (ctx-warn-fallback ctx expr "infer-expr-c-type")
@@ -5886,14 +5926,16 @@
                                         (match (list-get items type-idx)
                                           ((some type-expr) (to-c-type-prefixed ctx type-expr))
                                           ((none) "int64_t"))
-                                        ;; No explicit type - infer from init expr
+                                        ;; No explicit type - infer from init expr.
+                                        ;; infer-expr-c-type takes the checker's type
+                                        ;; when there is one, except one that names a
+                                        ;; type variable: read here directly, that was
+                                        ;; stored as __typevar_error__ and came out in
+                                        ;; the C of whatever used the binding (#182).
+                                        ;; Not "int64_t" either: a mut primitive is
+                                        ;; declared with this type (transpile-binding-expr)
                                         (match (list-get items init-idx)
-                                          ((some init-expr)
-                                            (match (get-node-resolved-type init-expr)
-                                              ((some rt) (resolved-type-to-c arena rt (ctx-get-module-packages ctx)))
-                                              ;; Not "int64_t": a mut primitive is declared
-                                              ;; with this type (transpile-binding-expr)
-                                              ((none) (infer-expr-c-type ctx init-expr))))
+                                          ((some init-expr) (infer-expr-c-type ctx init-expr))
                                           ((none) "int64_t")))))
                           ;; Register in context so nested lambdas can find it
                           ;; With its mutability: a closure captures a mut local by reference
