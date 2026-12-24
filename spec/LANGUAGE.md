@@ -598,10 +598,13 @@ the payload: a `list-push`/`list-pop` on one is an error, because the change
 would be lost.
 
 A literal pattern must be of a kind the value it is matched against can be
-compared with. A string literal on anything but a `String`, and a number or
-`true`/`false` on a `String`, record, union, list, `Option` or `Result`, is an
-error, on the scrutinee or in a variant's payload position:
+compared with. A string literal on a number, `Bool`, record, union, list,
+`Option` or `Result`, and a number on a `String`, record, union, list,
+`Option` or `Result`, is an error, on the scrutinee or in a variant's payload
+position; so is `true`/`false` in a payload position of one of those types:
 `a string literal pattern cannot match the payload of 'num', which is Int`.
+A literal against a pointer, and `true`/`false` as a whole pattern, are not
+checked.
 
 (Array, list-rest, record, `(union Tag p)` and guard patterns are planned but
 not implemented; see section 10.)
