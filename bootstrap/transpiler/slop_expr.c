@@ -266,6 +266,8 @@ slop_string expr_transpile_lambda_body(context_TranspileContext* ctx, slop_list_
 slop_string expr_build_lambda_function(context_TranspileContext* ctx, slop_string name, slop_string ret_type, slop_string params, slop_string body);
 uint8_t expr_is_capturing_lambda(types_SExpr* expr);
 slop_string expr_transpile_spawn_closure(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items, types_SExpr* fn_expr);
+slop_string expr_transpile_spawn_with_chan_closure(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items, types_SExpr* fn_expr);
+void expr_emit_spawn_with_chan_env_header(context_TranspileContext* ctx);
 uint8_t expr_lambda_has_captures(context_TranspileContext* ctx, types_SExpr* fn_expr);
 slop_list_string expr_lambda_free_vars(context_TranspileContext* ctx, types_SExpr* fn_expr);
 void expr_check_thread_captures(context_TranspileContext* ctx, slop_string op, slop_list_types_SExpr_ptr items);
@@ -5021,9 +5023,26 @@ slop_string expr_transpile_fn_call(context_TranspileContext* ctx, slop_string fn
                 }
                 SLOP_UNREACHABLE();
             }
-        } else if (((string_eq(fn_name, SLOP_STR("spawn-closure"))) || (std_strlib_ends_with(fn_name, SLOP_STR(":spawn-closure"))) || (string_eq(fn_name, SLOP_STR("spawn-with-chan"))) || (std_strlib_ends_with(fn_name, SLOP_STR(":spawn-with-chan")))) && expr_call_means_std(ctx, fn_name, SLOP_STR("thread"))) {
+        } else if (((string_eq(fn_name, SLOP_STR("spawn-closure"))) || (std_strlib_ends_with(fn_name, SLOP_STR(":spawn-closure")))) && expr_call_means_std(ctx, fn_name, SLOP_STR("thread"))) {
             expr_check_thread_captures(ctx, fn_name, items);
             return expr_transpile_regular_fn_call(ctx, fn_name, items);
+        } else if (((string_eq(fn_name, SLOP_STR("spawn-with-chan"))) || (std_strlib_ends_with(fn_name, SLOP_STR(":spawn-with-chan")))) && expr_call_means_std(ctx, fn_name, SLOP_STR("thread"))) {
+            expr_check_thread_captures(ctx, fn_name, items);
+            __auto_type _mv_9001 = ({ __auto_type _lst = items; size_t _idx = (size_t)2; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_9001.has_value) {
+                __auto_type fn_expr = _mv_9001.value;
+                if (expr_is_capturing_lambda(fn_expr)) {
+                    if (expr_lambda_has_captures(ctx, fn_expr)) {
+                        return expr_transpile_spawn_with_chan_closure(ctx, items, fn_expr);
+                    } else {
+                        return expr_transpile_regular_fn_call(ctx, fn_name, items);
+                    }
+                } else {
+                    return expr_transpile_regular_fn_call(ctx, fn_name, items);
+                }
+            } else {
+                return expr_transpile_regular_fn_call(ctx, fn_name, items);
+            }
         } else if (string_eq(fn_name, SLOP_STR("chan-buffered")) || std_strlib_ends_with(fn_name, SLOP_STR(":chan-buffered"))) {
             if (len < 4) {
                 context_ctx_add_error_at(ctx, SLOP_STR("chan-buffered: need Type, arena, and capacity arguments"), context_ctx_list_first_line(items), context_ctx_list_first_col(items));
@@ -11240,6 +11259,56 @@ slop_string expr_transpile_spawn_closure(context_TranspileContext* ctx, slop_lis
         }
         SLOP_UNREACHABLE();
     }
+}
+
+slop_string expr_transpile_spawn_with_chan_closure(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items, types_SExpr* fn_expr) {
+    SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
+    SLOP_PRE(((fn_expr != NULL)), "(!= fn-expr nil)");
+    {
+        __auto_type _mv_9002 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+        if (_mv_9002.has_value) {
+            __auto_type arena_expr = _mv_9002.value;
+            __auto_type _mv_9003 = ({ __auto_type _lst = items; size_t _idx = (size_t)3; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_9003.has_value) {
+                __auto_type ch_expr = _mv_9003.value;
+                __auto_type arena_c = expr_transpile_expr(ctx, arena_expr);
+                __auto_type ch_c = expr_transpile_expr(ctx, ch_expr);
+                __auto_type closure_c = ({ context_ctx_set_closure_arena(ctx, SLOP_STR("_spawn_a")); ({ __auto_type c = expr_transpile_expr(ctx, fn_expr); context_ctx_set_closure_arena(ctx, SLOP_STR("")); c; }); });
+                expr_emit_spawn_with_chan_env_header(ctx);
+                return context_ctx_str5(ctx, context_ctx_str3(ctx, SLOP_STR("({ slop_arena* _spawn_a = ("), arena_c, SLOP_STR("); slop_closure_t _spawn_cl = ")), closure_c, SLOP_STR("; slop_spawn_chan_env* _spawn_th = slop_arena_alloc(_spawn_a, sizeof(slop_spawn_chan_env)); *_spawn_th = (slop_spawn_chan_env){ .func = _spawn_cl.fn, .chan = (void*)("), ch_c, SLOP_STR("), .env = _spawn_cl.env, .done = false }; slop_thread_start(&_spawn_th->id, (void*)slop_spawn_chan_env_entry, (void*)_spawn_th); (void*)_spawn_th; })"));
+            } else {
+                context_ctx_add_error_at(ctx, SLOP_STR("spawn-with-chan: missing channel argument"), context_ctx_list_first_line(items), context_ctx_list_first_col(items));
+                return SLOP_STR("NULL");
+            }
+        } else if (!_mv_9002.has_value) {
+            context_ctx_add_error_at(ctx, SLOP_STR("spawn-with-chan: missing arena argument"), context_ctx_list_first_line(items), context_ctx_list_first_col(items));
+            return SLOP_STR("NULL");
+        }
+        SLOP_UNREACHABLE();
+    }
+}
+
+void expr_emit_spawn_with_chan_env_header(context_TranspileContext* ctx) {
+    SLOP_PRE(((ctx != NULL)), "(!= ctx nil)");
+    context_ctx_emit_header(ctx, SLOP_STR("#ifndef SLOP_SPAWN_WITH_CHAN_ENV_DEFINED"));
+    context_ctx_emit_header(ctx, SLOP_STR("#define SLOP_SPAWN_WITH_CHAN_ENV_DEFINED"));
+    context_ctx_emit_header(ctx, SLOP_STR("/* spawn-with-chan of a capturing lambda; same layout as ThreadWithChan */"));
+    context_ctx_emit_header(ctx, SLOP_STR("typedef struct slop_spawn_chan_env {"));
+    context_ctx_emit_header(ctx, SLOP_STR("    void* func;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    void* chan;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    void* env;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    slop_thread_t id;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    int64_t result;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    bool done;"));
+    context_ctx_emit_header(ctx, SLOP_STR("} slop_spawn_chan_env;"));
+    context_ctx_emit_header(ctx, SLOP_STR("static inline void* slop_spawn_chan_env_entry(void* arg) {"));
+    context_ctx_emit_header(ctx, SLOP_STR("    slop_spawn_chan_env* s = (slop_spawn_chan_env*)arg;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    s->result = ((int64_t (*)(void*, void*))s->func)(s->env, s->chan);"));
+    context_ctx_emit_header(ctx, SLOP_STR("    s->done = true;"));
+    context_ctx_emit_header(ctx, SLOP_STR("    return NULL;"));
+    context_ctx_emit_header(ctx, SLOP_STR("}"));
+    context_ctx_emit_header(ctx, SLOP_STR("#endif"));
+    context_ctx_emit_header(ctx, SLOP_STR(""));
 }
 
 uint8_t expr_lambda_has_captures(context_TranspileContext* ctx, types_SExpr* fn_expr) {

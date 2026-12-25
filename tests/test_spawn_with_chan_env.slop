@@ -1,0 +1,21 @@
+(module cap
+  (export main)
+  (import thread (spawn-with-chan chan-buffered send recv ChanError))
+  (fn main ()
+    (@intent "entry: a capturing lambda passed to spawn-with-chan keeps its environment")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((in (chan-buffered Int arena 1))
+            (out (chan-buffered Int arena 1))
+            (k 40))
+        (do
+          (send in 2)
+          (spawn-with-chan arena
+            (fn ((c (Ptr (Chan Int))))
+              (match (recv c)
+                ((ok v) (do (send out (+ v k)) 0))
+                ((error _) 1)))
+            in)
+          (match (recv out)
+            ((ok r) r)
+            ((error _) 1)))))))
