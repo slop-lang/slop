@@ -157,7 +157,7 @@ def _find_public_names(source_files):
     pattern = re.compile(r':c-name\s+"([^"]+)"')
     for path in source_files:
         try:
-            text = Path(path).read_text()
+            text = Path(path).read_text(encoding='utf-8')
         except (OSError, IOError):
             continue
         for m in pattern.finditer(text):

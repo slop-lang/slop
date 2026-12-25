@@ -1,0 +1,8 @@
+;; A string literal that is not ASCII. Built under an ASCII locale, this is the
+;; shape that failed on Windows with a 'charmap' codec error (#331).
+(module main
+  (fn main ()
+    (@intent "Print a string that is not ASCII")
+    (@spec (() -> Int))
+    (println "kākā ✓")
+    0))

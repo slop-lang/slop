@@ -1914,7 +1914,7 @@ def convert_json_schema(schema_path: str, module_name: Optional[str] = None,
 def convert_sql(sql_path: str, module_name: Optional[str] = None,
                 warnings: Optional[list] = None) -> str:
     """Convert SQL DDL file to SLOP"""
-    with open(sql_path) as f:
+    with open(sql_path, encoding='utf-8') as f:
         sql = f.read()
     converter = SqlSchemaConverter()
     output = converter.convert(sql, module_name=module_name)
@@ -1942,10 +1942,10 @@ def load_spec(path: str) -> dict:
             raise ImportError(
                 "PyYAML required for YAML files. Install with: pip install pyyaml"
             )
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             data = yaml.safe_load(f)
     else:
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             data = json.load(f)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected a JSON/YAML object at the top level")

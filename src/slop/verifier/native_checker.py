@@ -68,7 +68,7 @@ def _run_native_checker(path: str, include_paths: Optional[List[Path]] = None) -
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
+            encoding='utf-8',
             timeout=30
         )
 

@@ -86,6 +86,15 @@ def _exe_path(output):
     return output
 
 
+def _shared_lib_path(output):
+    """The file a shared-library build writes: output as given when it already
+    names a shared library (m.so stays m.so on macOS too), otherwise output
+    with this platform's extension added."""
+    if output.endswith(('.so', '.dylib', '.dll')):
+        return output
+    return output + (".dylib" if sys.platform == "darwin" else ".so")
+
+
 def _native_path(path):
     """A source path as the native tools get it. They split paths on '/'
     (a path-style import resolves against its importer's directory), and
@@ -169,7 +178,7 @@ def parse_native(input_file: str):
         result = subprocess.run(
             [str(parser_bin), input_file],
             capture_output=True,
-            text=True
+            encoding='utf-8'
         )
         if result.returncode == 0:
             return result.stdout, True
@@ -243,7 +252,7 @@ def parse_native_json(input_file: str):
         result = subprocess.run(
             [str(parser_bin), '--format', 'json', input_file],
             capture_output=True,
-            text=True
+            encoding='utf-8'
         )
         if result.returncode != 0:
             # The native parser reports parse and file errors on stdout
@@ -277,7 +286,8 @@ def parse_native_json_string(source: str):
         return "Native parser not available", False
 
     # Write source to temp file for native parser
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.slop', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.slop', delete=False,
+                                     encoding='utf-8') as f:
         f.write(source)
         temp_path = f.name
 
@@ -375,7 +385,7 @@ def transpile_native(input_file: str, dep_files: list[str] = None, packages: dic
         result = subprocess.run(
             cmd_prefix + all_files,
             capture_output=True,
-            text=True
+            encoding='utf-8'
         )
         # Forward any stderr (warnings) even on success
         if result.stderr:
@@ -436,7 +446,7 @@ def transpile_native_split(input_file: str):
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True
+            encoding='utf-8'
         )
         # Forward any stderr (warnings) even on success
         if result.stderr:
@@ -509,10 +519,10 @@ def transpile_to_cache(module_path: Path, cache_dir: Path, search_paths: list) -
                         header = header_parts[0] + '\n'.join(const_lines) + '\n\n#endif' + header_parts[1]
                     impl = '\n'.join(other_lines)
 
-            header_path.write_text(header)
+            header_path.write_text(header, encoding='utf-8')
             # Prepend necessary includes to impl file (like build command does)
             impl_with_includes = f'#include "slop_runtime.h"\n#include "slop_{c_mod_name}.h"\n\n{impl}'
-            impl_path.write_text(impl_with_includes)
+            impl_path.write_text(impl_with_includes, encoding='utf-8')
         return True
 
     if results is None:
@@ -547,7 +557,7 @@ def test_native(input_file: str, dep_files: list = None):
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True
+            encoding='utf-8'
         )
         if result.returncode == 0:
             # Forward anything the tester reports on success (#201)
@@ -638,7 +648,7 @@ def cmd_parse(args):
                 result = subprocess.run(
                     [str(parser_bin), args.input],
                     capture_output=True,
-                    text=True
+                    encoding='utf-8'
                 )
                 if result.returncode == 0:
                     if result.stdout:
@@ -693,7 +703,7 @@ def cmd_transpile(args):
             return 1
 
         if args.output:
-            with open(args.output, 'w') as f:
+            with open(args.output, 'w', encoding='utf-8') as f:
                 f.write(c_code)
             print(f"Wrote {args.output}")
         else:
@@ -1678,7 +1688,7 @@ def cmd_doc(args):
             output = render_markdown(doc)
 
         if args.output:
-            Path(args.output).write_text(output)
+            Path(args.output).write_text(output, encoding='utf-8')
             print(f"Wrote {args.output}")
         else:
             print(output)
@@ -1940,7 +1950,7 @@ def cmd_fill(args):
             if not quiet:
                 print("No holes to fill")
             if args.output:
-                with open(args.output, 'w', newline='') as f:
+                with open(args.output, 'w', newline='', encoding='utf-8') as f:
                     f.write(source_text)
             return 0
 
@@ -2165,7 +2175,7 @@ def cmd_fill(args):
             # --output, or by default back to the input file (in place).
             # newline='' writes CRLF and \r in strings back as they were read.
             target = args.output or input_file
-            with open(target, 'w', newline='') as f:
+            with open(target, 'w', newline='', encoding='utf-8') as f:
                 f.write(output_text)
             if not quiet:
                 print(f"\nWrote {target}")
@@ -2271,7 +2281,7 @@ def cmd_check(args):
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
+            encoding='utf-8',
         )
         # Print native checker output
         if result.stdout:
@@ -2380,7 +2390,7 @@ def resolve_check_files(input_path_str: str, include_paths: list):
     input_path = Path(input_path_str).resolve()
 
     try:
-        with open(input_path) as f:
+        with open(input_path, encoding='utf-8') as f:
             source = f.read()
         ast = parse(source)
     except Exception:
@@ -2506,7 +2516,7 @@ def _build_library_from_sources(
     # Use native type checker - pass files in dependency order
     source_files_ordered = [_native_path(all_modules[name].path) for name in order]
     cmd = [native_checker_bin, '--json'] + source_files_ordered
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, encoding='utf-8')
     try:
         stdout = result.stdout
         stdout = stdout.replace('Error: Could not read file\n', '')
@@ -2547,7 +2557,7 @@ def _build_library_from_sources(
         source_files_ordered = [_native_path(all_modules[name].path) for name in order]
         cmd = [str(native_compiler_bin), 'transpile'] + package_flags(
             {name: info.path for name, info in all_modules.items()}) + source_files_ordered
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd, capture_output=True, encoding='utf-8')
         if result.returncode != 0:
             # Check if stderr contains actual errors (not just warnings)
             has_errors = False
@@ -2603,9 +2613,9 @@ def _build_library_from_sources(
             # Patch type errors in generated C - replace __type_error__ with __auto_type
             header = header.replace('__type_error__', '__auto_type')
             impl = impl.replace('__type_error__', '__auto_type')
-            with open(header_path, 'w') as f:
+            with open(header_path, 'w', encoding='utf-8') as f:
                 f.write(header)
-            with open(impl_path, 'w') as f:
+            with open(impl_path, 'w', encoding='utf-8') as f:
                 if native_compiler_bin:
                     f.write('#include "slop_runtime.h"\n')
                     f.write(f'#include "slop_{c_mod_name}.h"\n\n')
@@ -2634,7 +2644,7 @@ def _build_library_from_sources(
                     compile_cmd.insert(1, "-DSLOP_NO_RANGE_CHECKS")
                 if "pthread" in link_libraries:
                     compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
-                result = subprocess.run(compile_cmd, capture_output=True, text=True)
+                result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
                 if result.returncode != 0:
                     print(f"Compilation failed:\n{result.stderr}")
                     return 1
@@ -2642,7 +2652,7 @@ def _build_library_from_sources(
 
             lib_file = f"{output}.a" if not output.endswith('.a') else output
             ar_cmd = ["ar", "rcs", lib_file] + obj_files
-            result = subprocess.run(ar_cmd, capture_output=True, text=True)
+            result = subprocess.run(ar_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Archive failed:\n{result.stderr}")
                 return 1
@@ -2661,14 +2671,13 @@ def _build_library_from_sources(
             ffi_header = generate_ffi_header(project_name, results, source_files_ordered)
             if ffi_header:
                 ffi_path = output_dir / f"{project_name}.h"
-                ffi_path.write_text(ffi_header)
+                ffi_path.write_text(ffi_header, encoding='utf-8')
                 print(f"  FFI header: {ffi_path}")
 
             print(f"✓ Built {lib_file}")
 
         elif library_mode == 'shared':
-            ext = ".dylib" if sys.platform == "darwin" else ".so"
-            lib_file = f"{output}{ext}" if not output.endswith(ext) else output
+            lib_file = _shared_lib_path(output)
             compile_cmd = _cc_command() + ["-shared", "-fPIC", f"-O{opt_level}", "-I", str(runtime_path), "-I", tmpdir,
                           "-o", lib_file] + c_files + link_flags
             if debug:
@@ -2678,7 +2687,7 @@ def _build_library_from_sources(
                 compile_cmd.insert(1, "-DSLOP_NO_RANGE_CHECKS")
             if "pthread" in link_libraries:
                 compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
-            result = subprocess.run(compile_cmd, capture_output=True, text=True)
+            result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Compilation failed:\n{result.stderr}")
                 return 1
@@ -2697,7 +2706,7 @@ def _build_library_from_sources(
             ffi_header = generate_ffi_header(project_name, results, source_files_ordered)
             if ffi_header:
                 ffi_path = output_dir / f"{project_name}.h"
-                ffi_path.write_text(ffi_header)
+                ffi_path.write_text(ffi_header, encoding='utf-8')
                 print(f"  FFI header: {ffi_path}")
 
             print(f"✓ Built {lib_file}")
@@ -2906,7 +2915,7 @@ def cmd_build(args):
                 import json
                 source_files = [_native_path(graph.modules[name].path) for name in order]
                 cmd = [native_checker_bin, '--json'] + source_files
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                result = subprocess.run(cmd, capture_output=True, encoding='utf-8')
                 # Note: native checker returns non-zero on errors, but we still
                 # want to parse the JSON to show the diagnostics
                 try:
@@ -2953,7 +2962,7 @@ def cmd_build(args):
                 source_files = [_native_path(graph.modules[name].path) for name in order]
                 cmd = [str(native_compiler_bin), 'transpile'] + package_flags(
                     {name: info.path for name, info in graph.modules.items()}) + source_files
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                result = subprocess.run(cmd, capture_output=True, encoding='utf-8')
                 if result.returncode != 0:
                     # Check if stderr contains actual errors (not just warnings)
                     has_errors = False
@@ -3006,9 +3015,9 @@ def cmd_build(args):
                     # Patch type errors in generated C
                     header = header.replace('__type_error__', '__auto_type')
                     impl = impl.replace('__type_error__', '__auto_type')
-                    with open(header_path, 'w') as f:
+                    with open(header_path, 'w', encoding='utf-8') as f:
                         f.write(header)
-                    with open(impl_path, 'w') as f:
+                    with open(impl_path, 'w', encoding='utf-8') as f:
                         # Native transpiler impl doesn't include headers, add them
                         if native_compiler_bin:
                             f.write('#include "slop_runtime.h"\n')
@@ -3041,7 +3050,7 @@ def cmd_build(args):
                             compile_cmd.insert(1, f"-DSLOP_ARENA_MAX_TOTAL_BYTES={arena_cap}")
                         if "pthread" in link_libraries:
                             compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
-                        result = subprocess.run(compile_cmd, capture_output=True, text=True)
+                        result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
                         if result.returncode != 0:
                             print(f"Compilation failed:\n{result.stderr}")
                             return 1
@@ -3049,15 +3058,14 @@ def cmd_build(args):
 
                     lib_file = f"{output}.a" if not output.endswith('.a') else output
                     ar_cmd = ["ar", "rcs", lib_file] + obj_files
-                    result = subprocess.run(ar_cmd, capture_output=True, text=True)
+                    result = subprocess.run(ar_cmd, capture_output=True, encoding='utf-8', errors='replace')
                     if result.returncode != 0:
                         print(f"Archive failed:\n{result.stderr}")
                         return 1
                     print(f"✓ Built {lib_file}")
 
                 elif library_mode == 'shared':
-                    ext = ".dylib" if sys.platform == "darwin" else ".so"
-                    lib_file = f"{output}{ext}" if not output.endswith(ext) else output
+                    lib_file = _shared_lib_path(output)
                     compile_cmd = _cc_command() + ["-shared", "-fPIC", f"-O{opt_level}", "-I", str(runtime_path), "-I", tmpdir,
                                   "-o", lib_file] + c_files + link_flags
                     if debug:
@@ -3071,7 +3079,7 @@ def cmd_build(args):
                         compile_cmd.insert(1, f"-DSLOP_ARENA_MAX_TOTAL_BYTES={arena_cap}")
                     if "pthread" in link_libraries:
                         compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
-                    result = subprocess.run(compile_cmd, capture_output=True, text=True)
+                    result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
                     if result.returncode != 0:
                         print(f"Compilation failed:\n{result.stderr}")
                         return 1
@@ -3092,7 +3100,7 @@ def cmd_build(args):
                         compile_cmd.insert(1, f"-DSLOP_ARENA_MAX_TOTAL_BYTES={arena_cap}")
                     if "pthread" in link_libraries:
                         compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
-                    result = subprocess.run(compile_cmd, capture_output=True, text=True)
+                    result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
                     if result.returncode != 0:
                         print(f"Compilation failed:\n{result.stderr}")
                         return 1
@@ -3115,7 +3123,7 @@ def cmd_build(args):
                 check_result = subprocess.run(
                     [str(native_checker_bin), str(input_path)],
                     capture_output=True,
-                    text=True,
+                    encoding='utf-8',
                 )
                 # Print output (contains warnings/errors)
                 if check_result.stdout:
@@ -3159,7 +3167,7 @@ def cmd_build(args):
                     return 1
 
         c_file = f"{output}.c"
-        with open(c_file, 'w') as f:
+        with open(c_file, 'w', encoding='utf-8') as f:
             f.write(c_code)
 
         # Write module header for library builds (needed for C interop)
@@ -3169,7 +3177,7 @@ def cmd_build(args):
             for mod_name, header in native_module_headers.items():
                 c_mod_name = mod_name.replace('-', '_').replace('/', '_')
                 header_path = os.path.join(output_dir, f"slop_{c_mod_name}.h")
-                with open(header_path, 'w') as f:
+                with open(header_path, 'w', encoding='utf-8') as f:
                     f.write(header)
                 print(f"  Module header: {header_path}")
 
@@ -3180,7 +3188,7 @@ def cmd_build(args):
             ffi_header = generate_ffi_header(project_name, results_for_ffi, [str(input_path)])
             if ffi_header:
                 ffi_path = os.path.join(output_dir, f"{project_name}.h")
-                Path(ffi_path).write_text(ffi_header)
+                Path(ffi_path).write_text(ffi_header, encoding='utf-8')
                 print(f"  FFI header: {ffi_path}")
 
         # Compile
@@ -3214,25 +3222,27 @@ def cmd_build(args):
             if "pthread" in link_libraries:
                 compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
 
-            result = subprocess.run(compile_cmd, capture_output=True, text=True)
+            result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Compilation failed:\n{result.stderr}")
                 return 1
 
             ar_cmd = ["ar", "rcs", lib_file, obj_file]
-            result = subprocess.run(ar_cmd, capture_output=True, text=True)
+            result = subprocess.run(ar_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Archive failed:\n{result.stderr}")
                 return 1
 
-            # Clean up object file
+            # Clean up the object file and the intermediate C. A debug build
+            # keeps the C: its debug info names that file
             Path(obj_file).unlink(missing_ok=True)
+            if not debug:
+                Path(c_file).unlink(missing_ok=True)
             print(f"✓ Built {lib_file}")
 
         elif library_mode == 'shared':
             # Compile to shared library
-            ext = ".dylib" if sys.platform == "darwin" else ".so"
-            lib_file = f"{output}{ext}" if not output.endswith(ext) else output
+            lib_file = _shared_lib_path(output)
 
             compile_cmd = _cc_command() + ["-shared", "-fPIC", f"-O{opt_level}", "-I", str(runtime_path),
                           "-o", lib_file, c_file] + link_flags
@@ -3248,11 +3258,13 @@ def cmd_build(args):
             if "pthread" in link_libraries:
                 compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
 
-            result = subprocess.run(compile_cmd, capture_output=True, text=True)
+            result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Compilation failed:\n{result.stderr}")
                 return 1
 
+            if not debug:
+                Path(c_file).unlink(missing_ok=True)
             print(f"✓ Built {lib_file}")
 
         else:
@@ -3277,7 +3289,7 @@ def cmd_build(args):
             if "pthread" in link_libraries:
                 compile_cmd.insert(1, "-DSLOP_INTERN_THREADSAFE")
 
-            result = subprocess.run(compile_cmd, capture_output=True, text=True)
+            result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
 
             if result.returncode != 0:
                 print(f"Compilation failed:\n{result.stderr}")
@@ -3327,7 +3339,7 @@ def cmd_derive(args):
             print(f"warning: {warning}", file=sys.stderr)
 
         if args.output:
-            Path(args.output).write_text(output)
+            Path(args.output).write_text(output, encoding='utf-8')
             print(f"Wrote {args.output}")
         else:
             print(output)
@@ -3388,7 +3400,7 @@ def cmd_format(args):
             else:
                 # Default - format in place
                 if source != formatted:
-                    with open(filepath, 'w', newline='') as f:
+                    with open(filepath, 'w', newline='', encoding='utf-8') as f:
                         f.write(formatted)
                     print(f"Formatted {filepath}")
                 else:
@@ -3840,7 +3852,7 @@ def cmd_test(args):
                         test_c_path = os.path.join(tmpdir, "test.c")
                         test_bin_path = _exe_path(os.path.join(tmpdir, "test_runner"))
 
-                        with open(test_c_path, 'w') as f:
+                        with open(test_c_path, 'w', encoding='utf-8') as f:
                             f.write(test_code)
 
                         # Compile
@@ -3855,7 +3867,7 @@ def cmd_test(args):
                             test_c_path,
                         ] + _link_lib_flags(["m"])
 
-                        result = subprocess.run(compile_cmd, capture_output=True, text=True)
+                        result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
                         if result.returncode != 0:
                             print(f"Compilation failed:\n{result.stderr}")
                             if args.verbose:
@@ -4055,7 +4067,7 @@ def cmd_test(args):
             test_c_path = os.path.join(tmpdir, "test.c")
             test_bin_path = _exe_path(os.path.join(tmpdir, "test_runner"))
 
-            with open(test_c_path, 'w') as f:
+            with open(test_c_path, 'w', encoding='utf-8') as f:
                 f.write(test_code)
 
             # Compile
@@ -4069,7 +4081,7 @@ def cmd_test(args):
                 test_c_path,
             ] + _link_lib_flags(["m"])  # Link math library for math.h functions
 
-            result = subprocess.run(compile_cmd, capture_output=True, text=True)
+            result = subprocess.run(compile_cmd, capture_output=True, encoding='utf-8', errors='replace')
             if result.returncode != 0:
                 print(f"Compilation failed:\n{result.stderr}")
                 if args.verbose:
@@ -4955,7 +4967,21 @@ def cmd_paths(args):
     return 0
 
 
+def _use_utf8_stdio():
+    """Make stdin, stdout and stderr UTF-8 whatever the locale says.
+
+    On Windows a redirected stream defaults to the ANSI code page, where a
+    non-ASCII diagnostic or the build's own check mark cannot be written.
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        encoding = (getattr(stream, 'encoding', None) or '').lower().replace('-', '')
+        if reconfigure and encoding != 'utf8':
+            reconfigure(encoding='utf-8', errors=stream.errors)
+
+
 def main():
+    _use_utf8_stdio()
     parser = argparse.ArgumentParser(
         description='SLOP - Symbolic LLM-Optimized Programming',
         formatter_class=argparse.RawDescriptionHelpFormatter

@@ -334,6 +334,11 @@ few
 some
 called
 noisy"
+# Source that is not ASCII builds whatever encoding the locale gives Python:
+# the CLI reads the tools' output and writes the C as UTF-8 (#331). An ASCII
+# locale stands in here for the Windows code page.
+LC_ALL=C LANG=C PYTHONCOERCECLOCALE=0 PYTHONUTF8=0 \
+    run_output_test "$REPO_ROOT/tests/output/non-ascii.slop" "non-ascii" "kākā ✓"
 
 # ============================================================
 # Generated C and the runtime header must be warning-free (#361): a

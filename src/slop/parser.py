@@ -640,7 +640,7 @@ def parse(source: str) -> List[SExpr]:
 def read_source(path) -> str:
     """Read a SLOP file as written: newline='' keeps a \\r in a string
     literal (and CRLF line endings) instead of translating them to \\n."""
-    with open(path, newline='') as f:
+    with open(path, newline='', encoding='utf-8') as f:
         return f.read()
 
 

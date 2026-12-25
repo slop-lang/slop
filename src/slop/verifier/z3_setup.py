@@ -32,6 +32,7 @@ def _find_system_z3() -> bool:
         result = subprocess.run(
             ["python3", "-c", "import z3; print(z3.__path__[0])"],
             capture_output=True,
+            # The child is a Python, which prints in the locale's encoding
             text=True,
             timeout=5
         )

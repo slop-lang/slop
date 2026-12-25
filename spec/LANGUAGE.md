@@ -133,6 +133,8 @@ literal     = number | string | 'true | 'false | 'nil | 'none | 'unit
 
 ; Function types
 (Fn (T1 T2) -> R)        ; Function pointer
+(Fn (T1 T2) R)           ; The same type, without the arrow
+(Fn R)                   ; Shorthand for (Fn () -> R)
 
 ; Utility types
 (Option T)               ; T or none - sugar for (union (some T) (none))
@@ -148,6 +150,10 @@ literal     = number | string | 'true | 'false | 'nil | 'none | 'unit
 
 (`(Slice T)`, `(OptPtr T)` and an `(alias ...)` form are planned but not
 implemented; see section 10.)
+
+The three `Fn` spellings name one type and can be mixed freely. The arrow form
+matches `@spec` and is the one this document uses; the standard library is
+written without the arrow.
 
 A `(type Name (Map K V))`, `(Set T)`, `(List T)` or `(Option T)` names that
 container. A value of the container type can be passed where the alias is
