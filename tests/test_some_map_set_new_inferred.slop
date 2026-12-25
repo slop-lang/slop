@@ -1,0 +1,51 @@
+(module test-some-map-set-new-inferred
+  (@intent "(some (map-new ...)) and (some (set-new ...)) declare the Option they name")
+
+  ;; No annotation in this module names an Option of a Map or a Set, so the
+  ;; only thing that can declare slop_option_map_ptr is the inference under
+  ;; (some ...) itself (#141). An annotation anywhere in a module declares the
+  ;; type for all of it, which is why this is not a function of
+  ;; test_some_map_set_new.slop.
+
+  (fn check-let-initialiser ()
+    (@intent "A let-bound Option of each builtin, matched afterwards")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0)
+            (om (some (map-new arena String Int)))
+            (os (some (set-new arena Int))))
+        (match om
+          ((some m) (when (!= (map-len m) 0) (set! fails (+ fails 1))))
+          ((none) (set! fails (+ fails 1))))
+        (match os
+          ((some s)
+            (do
+              (set-put s 5)
+              (set-put s 6)
+              (when (!= (set-len s) 2) (set! fails (+ fails 1)))))
+          ((none) (set! fails (+ fails 1))))
+        fails)))
+
+  (fn check-match-scrutinee ()
+    (@intent "The builtin under some as a match scrutinee")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (let ((mut fails 0))
+        (match (some (map-new arena Int String))
+          ((some m) (when (!= (map-len m) 0) (set! fails (+ fails 1))))
+          ((none) (set! fails (+ fails 1))))
+        (match (some (set-new arena String))
+          ((some s)
+            (do
+              (set-put s "a")
+              (when (!= (set-len s) 1) (set! fails (+ fails 1)))))
+          ((none) (set! fails (+ fails 1))))
+        fails)))
+
+  (fn main ()
+    (@intent "Entry point: non-zero exit if either Option was wrong")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (set! fails (+ fails (check-let-initialiser)))
+      (set! fails (+ fails (check-match-scrutinee)))
+      fails)))

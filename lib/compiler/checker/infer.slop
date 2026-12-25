@@ -8,7 +8,7 @@
 (module infer
   (export
     infer-expr infer-fn-body check-match-patterns
-    resolve-complex-type-expr resolve-simple-type)
+    resolve-complex-type-expr resolve-simple-type bind-param-from-form)
 
   (import parser (SExpr SExprList SExprSymbol SExprString SExprNumber is-form
                   sexpr-line sexpr-col
@@ -3268,6 +3268,31 @@
         (set! i (+ i 1)))
       result-type))
 
+  (fn bind-later-pattern-fields ((env (Ptr TypeEnv)) (pattern (Ptr SExpr)) (payload-types (List (Ptr ResolvedType))))
+    (@intent "Bind the names at positions 2..N of a (variant p1 p2 ...) pattern to payloads 1..N-1")
+    (@spec (((Ptr TypeEnv) (Ptr SExpr) (List (Ptr ResolvedType))) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= pattern nil))
+    ;; A literal and _ are guards, not bindings, and are skipped
+    (let ((pat-len (sexpr-list-len pattern))
+          (num-types (list-len payload-types)))
+      (for (pi 2 pat-len)
+        (match (sexpr-list-get pattern pi)
+          ((some extra-binding)
+            (let ((extra-name (sexpr-get-symbol-name extra-binding)))
+              (when (and (not (string-eq extra-name ""))
+                         (not (string-eq extra-name "_"))
+                         (not (string-eq extra-name "true"))
+                         (not (string-eq extra-name "false")))
+                (check-binding-name env pattern pi "variable")
+                (let ((type-idx (- pi 1)))
+                  (if (< type-idx num-types)
+                    (match (list-get payload-types type-idx)
+                      ((some pt) (env-bind-var env extra-name pt))
+                      ((none) (env-bind-var env extra-name (env-get-generic-type env))))
+                    (env-bind-var env extra-name (env-get-generic-type env)))))))
+          ((none) (do))))))
+
   (fn bind-match-pattern ((env (Ptr TypeEnv)) (scrutinee-type (Ptr ResolvedType)) (pattern (Ptr SExpr)))
     (@intent "Bind pattern variables from a match pattern")
     (@spec (((Ptr TypeEnv) (Ptr ResolvedType) (Ptr SExpr)) -> Unit))
@@ -3330,27 +3355,18 @@
                                           (match (list-get payload-types 0)
                                             ((some first-type) (env-bind-var env binding-name first-type))
                                             ((none) (env-bind-var env binding-name (env-get-generic-type env)))))
-                                        ;; Bind additional bindings at positions 2..N to payloads[1..N-1]
-                                        (let ((pat-len (sexpr-list-len pattern))
-                                              (num-types (list-len payload-types)))
-                                          (for (pi 2 pat-len)
-                                            (match (sexpr-list-get pattern pi)
-                                              ((some extra-binding)
-                                                (let ((extra-name (sexpr-get-symbol-name extra-binding)))
-                                                  (when (and (not (string-eq extra-name ""))
-                                                             (not (string-eq extra-name "_"))
-                                                             (not (string-eq extra-name "true"))
-                                                             (not (string-eq extra-name "false")))
-                                                    (check-binding-name env pattern pi "variable")
-                                                    (let ((type-idx (- pi 1)))
-                                                      (if (< type-idx num-types)
-                                                        (match (list-get payload-types type-idx)
-                                                          ((some pt) (env-bind-var env extra-name pt))
-                                                          ((none) (env-bind-var env extra-name (env-get-generic-type env))))
-                                                        (env-bind-var env extra-name (env-get-generic-type env)))))))
-                                              ((none) (do))))))
+                                        (bind-later-pattern-fields env pattern payload-types))
                                       ;; No payload types - bind to generic
-                                      (env-bind-var env binding-name (env-get-generic-type env)))))))))))
+                                      (env-bind-var env binding-name (env-get-generic-type env)))))))))
+                        ;; A string or a number at position 1 is a guard and binds
+                        ;; nothing, but the fields after it still bind (#148). Only
+                        ;; where the variant has a payload for every position: a name
+                        ;; past them has no field to read, and stays undefined here
+                        ;; rather than reaching cc.
+                        (when (or (sexpr-is-string binding-expr) (sexpr-is-number binding-expr))
+                          (let ((payload-types (resolved-type-get-variant-payloads (env-arena env) scrutinee-type variant-name)))
+                            (when (<= (- (sexpr-list-len pattern) 1) (list-len payload-types))
+                              (bind-later-pattern-fields env pattern payload-types))))))
                     ((none) (do)))))))
           ((none) (do))))))
 

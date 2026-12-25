@@ -1,0 +1,72 @@
+;; A string or a number at the first position of a multi-field variant pattern
+;; is a guard, and the names after it still bind (#148). Before, the checker
+;; bound positions 2..N only when position 1 was itself a name, so the body of
+;; ((kv "a" n) n) failed with "Undefined variable: n".
+;;
+;; Each arm below is told apart by its result, so a guard that is not compared
+;; or a name bound to the wrong field changes the count main returns.
+
+(module test-match-literal-then-binding
+  (export (main 0))
+
+  (type Pair (union
+    (kv String Int)
+    (nil Int)))
+
+  (type Triple (union
+    (tri Int String Int)
+    (one Int)))
+
+  (fn after-string ((p Pair))
+    (@intent "Bind the second field behind a string guard on the first")
+    (@spec ((Pair) -> Int))
+    (match p
+      ((kv "a" n) n)
+      ((kv "b" n) (* n 10))
+      ((kv _ _) -1)
+      ((nil _) -2)))
+
+  (fn after-number ((t Triple))
+    (@intent "Bind the second and third fields behind a number guard on the first")
+    (@spec ((Triple) -> Int))
+    (match t
+      ((tri 1 s n) (+ (cast Int (string-len s)) n))
+      ((tri 2 _ n) (* n 2))
+      ((tri _ _ _) -1)
+      ((one _) -2)))
+
+  (fn after-two-literals ((t Triple))
+    (@intent "Bind the third field behind guards on the first two")
+    (@spec ((Triple) -> Int))
+    (match t
+      ((tri 1 "x" n) n)
+      ((tri 1 s n) (+ 100 n))
+      (else -1)))
+
+  (fn as-statement ((p Pair))
+    (@intent "The same pattern in a match that is not the function's value")
+    (@spec ((Pair) -> Int))
+    (let ((mut total 0))
+      (match p
+        ((kv "a" n) (set! total (+ total n)))
+        ((kv _ n) (set! total (- total n)))
+        ((nil _) (set! total 1000)))
+      total))
+
+  (fn main ()
+    (@intent "Count the arms that gave the wrong result")
+    (@spec (() -> Int))
+    (+ (if (== (after-string (union-new Pair kv "a" 5)) 5) 0 1)
+       (if (== (after-string (union-new Pair kv "b" 5)) 50) 0 1)
+       (if (== (after-string (union-new Pair kv "c" 5)) -1) 0 1)
+       (if (== (after-string (union-new Pair nil 5)) -2) 0 1)
+       (if (== (after-number (union-new Triple tri 1 "abc" 40)) 43) 0 1)
+       (if (== (after-number (union-new Triple tri 2 "abc" 40)) 80) 0 1)
+       (if (== (after-number (union-new Triple tri 3 "abc" 40)) -1) 0 1)
+       (if (== (after-number (union-new Triple one 3)) -2) 0 1)
+       (if (== (after-two-literals (union-new Triple tri 1 "x" 7)) 7) 0 1)
+       (if (== (after-two-literals (union-new Triple tri 1 "y" 7)) 107) 0 1)
+       (if (== (after-two-literals (union-new Triple tri 2 "x" 7)) -1) 0 1)
+       (if (== (as-statement (union-new Pair kv "a" 5)) 5) 0 1)
+       (if (== (as-statement (union-new Pair kv "z" 5)) -5) 0 1)
+       (if (== (as-statement (union-new Pair nil 5)) 1000) 0 1))))

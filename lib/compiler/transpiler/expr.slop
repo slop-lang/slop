@@ -1571,6 +1571,16 @@
                           (do
                             (ctx-add-error-at ctx (ctx-str3 ctx "'" op "' names no element type for Option type inference") line col)
                             "__type_error__"))))
+                    ;; (map-new arena K V) and (set-new arena T) are both a
+                    ;; slop_map*, whatever K, V and T are, and their option is
+                    ;; named from it as to-c-type names (Option (Map K V)):
+                    ;; slop_option_map_ptr. It is declared here, over the type
+                    ;; it is named from, so that it exists when no annotation
+                    ;; in the module names it (#141).
+                    ((or (string-eq op "map-new") (string-eq op "set-new"))
+                      (let ((option-type (ctx-str ctx "slop_option_" (ctx-type-id ctx "slop_map*"))))
+                        (ctx-register-option-type ctx "slop_map*" option-type)
+                        option-type))
                     ;; Check function registry for return type
                     (else
                       (match (ctx-lookup-func ctx op)
@@ -3161,8 +3171,18 @@
                               ;; is never seen by the prescan, which walks annotations
                               ;; only. Harmless for the runtime-provided names --
                               ;; emit-single-option-type-header skips those.
+                              ;; The Option is declared over the value's own C type
+                              ;; when that is the type it was named from. The name
+                              ;; cannot be read back into it: type-to-identifier drops
+                              ;; the slop_ of slop_list_int, so slop_option_list_int
+                              ;; was declared over a list_int that does not exist
+                              ;; (#298). Only a name built some other way is read back.
                               (do
-                                (ctx-register-option-type ctx (option-type-to-value-c-type arena option-type) option-type)
+                                (ctx-register-option-type ctx
+                                  (if (string-eq (c-type-to-option-type-name ctx val-type) option-type)
+                                    val-type
+                                    (option-type-to-value-c-type arena option-type))
+                                  option-type)
                                 (ctx-str5 ctx "(" option-type "){.has_value = 1, .value = " val-c "}")))))
                         ((none)
                           (do
