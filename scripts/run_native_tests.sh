@@ -547,6 +547,20 @@ run_lib_test "$REPO_ROOT/tests/import-resolution/main.slop" "import-resolution" 
 run_lib_test "$REPO_ROOT/tests/import-resolution/main_swapped.slop" "import-resolution-swapped" \
     -I "$REPO_ROOT/tests/import-resolution"
 
+# The names the transpiler lowers to strlib's and thread's functions resolve
+# the same way (#207, #312): main imports send, recv and parse-int from wire,
+# and pipe, in the same build, imports thread's and strlib's through a module
+# that re-exports them, on a Float channel, which only thread's lowering gets
+# right. Before, main's calls were emitted as thread_send, thread_recv and
+# strlib_parse_int.
+# tests/test_own_module_names.slop covers a module's own definitions of the
+# names. sockets.slop covers its own FFI declarations: libc's recv and send on
+# a socket pair, which were emitted as thread_recv(fd) and thread_send(fd, buf).
+# It is here and not in tests/*.slop because the Windows run builds those.
+run_lib_test "$REPO_ROOT/tests/own-module-names/main.slop" "own-module-names-imported" \
+    -I "$REPO_ROOT/tests/own-module-names"
+run_lib_test "$REPO_ROOT/tests/own-module-names/sockets.slop" "own-module-names-ffi"
+
 # A type name resolves the same way (#174): alpha and beta each define Pt,
 # delta and epsilon each define Scores. Before, the transpiler used the Pt
 # registered last in the build, and looked fields up by bare name, so
@@ -1096,6 +1110,15 @@ run_negative_build_test "$REPO_ROOT/tests/range-build-negative/main.slop" "range
     -I "$REPO_ROOT/tests/range-build-negative"
 # Checks the checker proves unnecessary are not emitted
 run_codegen_count_test "$REPO_ROOT/tests/range-codegen/proved.slop" "range-proved" "SLOP_RANGE" 1
+# slop transpile of one file of a program: the modules it imports from are
+# not loaded, so an import through a re-exporting module cannot be told from
+# the library's function and keeps the library's lowering, as on 0.5.3. pipe
+# imports thread's send and strlib's parse-int through hub; they were emitted
+# as hub_send(ch, x) and hub_parse_int(s) (#207, #312).
+run_codegen_count_test "$REPO_ROOT/tests/own-module-names/pipe.slop" "own-module-names-transpile-send" \
+    "thread_send_slop_chan_float(ch, x)" 1
+run_codegen_count_test "$REPO_ROOT/tests/own-module-names/pipe.slop" "own-module-names-transpile-parse-int" \
+    "std_strlib_parse_int(s)" 1
 
 echo ""
 

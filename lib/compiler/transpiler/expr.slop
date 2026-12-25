@@ -43,7 +43,7 @@
                  BindingOrigin MutationKind mutation-error-message param-mode-error-message
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message))
-  (import context (TranspileContext ctx-unique-arena-local ctx-register-value-key-type ctx-take-open-arenas ctx-restore-open-arenas ctx-push-open-arena ctx-pop-open-arena ctx-enter-loop ctx-exit-loop ctx-enter-switch ctx-exit-switch ctx-loop-exit ctx-exit-code ctx-set-capture-retval ctx-is-capture-retval ctx-is-post-exit ctx-post-exit-used ctx-set-post-exit ctx-restore-post-exit ctx-set-pos ctx-type-name-exists ctx-lookup-var ctx-lookup-func ctx-lookup-type ctx-lookup-enum-variant ctx-resolve-callable-variant ctx-resolve-enum-variant-for ctx-resolve-enum-variant-expecting ctx-enum-variant-known
+  (import context (TranspileContext ctx-unique-arena-local ctx-register-value-key-type ctx-take-open-arenas ctx-restore-open-arenas ctx-push-open-arena ctx-pop-open-arena ctx-enter-loop ctx-exit-loop ctx-enter-switch ctx-exit-switch ctx-loop-exit ctx-exit-code ctx-set-capture-retval ctx-is-capture-retval ctx-is-post-exit ctx-post-exit-used ctx-set-post-exit ctx-restore-post-exit ctx-set-pos ctx-type-name-exists ctx-lookup-var ctx-lookup-func ctx-lookup-func-in-module ctx-lookup-type ctx-lookup-enum-variant ctx-resolve-callable-variant ctx-resolve-enum-variant-for ctx-resolve-enum-variant-expecting ctx-enum-variant-known
                    ctx-get-current-result-type ctx-result-slot-c-type ctx-set-current-result-type ctx-clear-current-result-type ctx-get-current-return-type ctx-prefixing-enabled ctx-prefix-type ctx-get-module ctx-module-c-prefix ctx-get-module-packages ctx-type-id
                    ctx-str ctx-str3 ctx-str4 ctx-str5 VarEntry FuncEntry FuncParamType TypeEntry
                    to-c-type-prefixed ctx-push-scope ctx-pop-scope ctx-bind-var
@@ -1114,6 +1114,35 @@
         ;; Extract part before the dot
         (substring arena fn-name 0 (cast (Int 0 ..) dot-pos)))))
 
+  (fn call-means-std ((ctx (Ptr TranspileContext)) (name String) (std-module String))
+    (@intent "Whether a call to name means std-module's function of that name: the calling module binds the name to nothing else")
+    (@spec (((Ptr TranspileContext) String String) -> Bool))
+    (@pre {ctx != nil})
+    ;; Some strlib and thread functions are lowered by name: parse-int needs
+    ;; no import, send and recv pick a function by channel type, spawn takes
+    ;; a closure. But a call resolves within the calling module first, to its
+    ;; own function or FFI declaration and then to what it imports (#173),
+    ;; and a name it binds to something else is not the library's: a module's
+    ;; own parse-int was emitted as strlib's (#207), its own FFI recv as
+    ;; thread's (#312). A name the module does not bind keeps the lowering.
+    ;; What a binding names is told by its C name, not by the module it was
+    ;; imported from: a re-export keeps the C name of the function it passes on.
+    ;; An import from a module that does not bind the name says nothing: that
+    ;; module was never loaded, as when slop transpile is given one file of a
+    ;; program, and the import's C name is a guess, <module>_<name>. It may
+    ;; well be the library's function, re-exported, so the name counts as
+    ;; unbound and keeps the lowering.
+    (match (ctx-lookup-func ctx name)
+      ((some entry)
+        (or (string-eq (. entry c-name)
+                       (ctx-str3 ctx (ctx-module-c-prefix ctx std-module) "_"
+                                 (to-c-name (. (deref ctx) arena) name)))
+            (and (> (string-len (. entry imported-from)) 0)
+                 (match (ctx-lookup-func-in-module ctx name (. entry imported-from))
+                   ((some _) false)
+                   ((none) true)))))
+      ((none) true)))
+
   (fn get-runtime-function-name ((ctx (Ptr TranspileContext)) (fn-name String))
     (@intent "Check if function is a runtime built-in and return its C name")
     (@spec (((Ptr TranspileContext) String) -> String))
@@ -1129,8 +1158,10 @@
       ((string-eq fn-name "float-to-string-short") "float_to_string_short")
       ;; Parsing operations (from strlib, but commonly used without explicit
       ;; import). Qualified like any strlib name: by the package strlib is in (#360)
-      ((string-eq fn-name "parse-int") (ctx-str ctx (ctx-module-c-prefix ctx "strlib") "_parse_int"))
-      ((string-eq fn-name "parse-float") (ctx-str ctx (ctx-module-c-prefix ctx "strlib") "_parse_float"))
+      ((and (string-eq fn-name "parse-int") (call-means-std ctx fn-name "strlib"))
+        (ctx-str ctx (ctx-module-c-prefix ctx "strlib") "_parse_int"))
+      ((and (string-eq fn-name "parse-float") (call-means-std ctx fn-name "strlib"))
+        (ctx-str ctx (ctx-module-c-prefix ctx "strlib") "_parse_float"))
       ;; List operations
       ((string-eq fn-name "list-len") "list_len")
       ((string-eq fn-name "list-new") "list_new")
@@ -3803,7 +3834,9 @@
           (transpile-min-max ctx fn-name items))
         ;; spawn: special handling for closures
         ;; (spawn arena closure) -> inline thread creation with env
-        ((string-eq fn-name "spawn")
+        ;; This and the thread lowerings below are for thread's functions: a
+        ;; name the module binds to something else is an ordinary call (#312)
+        ((and (string-eq fn-name "spawn") (call-means-std ctx fn-name "thread"))
           (if (< len 3)
             (do
               (ctx-add-error-at ctx "spawn: need arena and function arguments" (ctx-list-first-line items) (ctx-list-first-col items))
@@ -3820,8 +3853,9 @@
                   (ctx-add-error-at ctx "spawn: missing function argument" (ctx-list-first-line items) (ctx-list-first-col items))
                   "NULL")))))
         ;; The other ways to start a thread take a closure too (#193)
-        ((or (string-eq fn-name "spawn-closure") (ends-with fn-name ":spawn-closure")
-             (string-eq fn-name "spawn-with-chan") (ends-with fn-name ":spawn-with-chan"))
+        ((and (or (string-eq fn-name "spawn-closure") (ends-with fn-name ":spawn-closure")
+                  (string-eq fn-name "spawn-with-chan") (ends-with fn-name ":spawn-with-chan"))
+              (call-means-std ctx fn-name "thread"))
           (do
             (check-thread-captures ctx fn-name items)
             (transpile-regular-fn-call ctx fn-name items)))
@@ -3884,7 +3918,7 @@
                   "NULL")))))
         ;; send: type-specific channel send
         ;; (send chan value) -> thread_send_<chan_type>(chan, value)
-        ((string-eq fn-name "send")
+        ((and (string-eq fn-name "send") (call-means-std ctx fn-name "thread"))
           (if (< len 3)
             (do
               (ctx-add-error-at ctx "send: need channel and value arguments" (ctx-list-first-line items) (ctx-list-first-col items))
@@ -3917,7 +3951,7 @@
                   "0")))))
         ;; recv: type-specific channel receive
         ;; (recv chan) -> thread_recv(chan) which returns Result directly
-        ((string-eq fn-name "recv")
+        ((and (string-eq fn-name "recv") (call-means-std ctx fn-name "thread"))
           (if (< len 2)
             (do
               (ctx-add-error-at ctx "recv: need channel argument" (ctx-list-first-line items) (ctx-list-first-col items))

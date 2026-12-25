@@ -1,0 +1,56 @@
+;; ============================================================
+;; Test: a module's own FFI recv and send
+;;
+;; recv and send are also thread's channel functions, which the transpiler
+;; lowers by name. A module that declares the socket functions itself, and
+;; does not import thread, calls libc's (#312): they were emitted as
+;; thread_recv(fd) and thread_send(fd, buf), two of the four arguments gone.
+;;
+;; Sends five bytes down one end of a socket pair and reads them back from
+;; the other. main returns the number of failed checks.
+;;
+;; Built by scripts/run_native_tests.sh, not as a top-level tests/*.slop:
+;; the Windows run builds every one of those, and these are POSIX sockets.
+;; ============================================================
+
+(module sockets
+
+  (ffi "sys/socket.h"
+    (AF_UNIX Int)
+    (SOCK_STREAM Int)
+    (socketpair ((domain Int) (type Int) (protocol Int) (fds (Ptr I32))) Int)
+    (recv ((fd Int) (buf (Ptr U8)) (len U64) (flags Int)) I64)
+    (send ((fd Int) (buf (Ptr U8)) (len U64) (flags Int)) I64))
+
+  (ffi "unistd.h"
+    (close ((fd Int)) Int))
+
+  (fn round-trip ((arena Arena) (fds (Ptr I32)))
+    (@intent "Send five bytes into the pair and count what recv does not give back")
+    (@spec ((Arena (Ptr I32)) -> Int))
+    (let ((mut failures 0)
+          (out (cast (Ptr U8) (. "hello" data)))
+          (in (cast (Ptr U8) (arena-alloc arena 16)))
+          (sent (send (cast Int (@ fds 0)) out 5 0))
+          (got (recv (cast Int (@ fds 1)) in 16 0)))
+      (when (!= sent 5) (set! failures (+ failures 1)))
+      (when (!= got 5) (set! failures (+ failures 1)))
+      (when (== got 5)
+        (when (!= (cast Int (@ in 0)) 104) (set! failures (+ failures 1)))
+        (when (!= (cast Int (@ in 4)) 111) (set! failures (+ failures 1))))
+      ;; A bad descriptor is an error from libc, not a channel result
+      (when (!= (recv -1 in 16 0) -1) (set! failures (+ failures 1)))
+      (when (!= (send -1 out 5 0) -1) (set! failures (+ failures 1)))
+      failures))
+
+  (fn main ()
+    (@intent "Count the failed checks")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((fds (cast (Ptr I32) (arena-alloc arena 8))))
+        (if (!= (socketpair AF_UNIX SOCK_STREAM 0 fds) 0)
+          1
+          (let ((failures (round-trip arena fds)))
+            (close (cast Int (@ fds 0)))
+            (close (cast Int (@ fds 1)))
+            failures))))))
