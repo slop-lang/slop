@@ -418,7 +418,10 @@ identifier               ; Variable reference
 (+ a b) (- a b) (* a b) (/ a b) (% a b)
 (& a b) (| a b) (^ a b) (<< a n) (>> a n)
 (bit-not a)                      ; Bitwise NOT; there is no ~ operator
-(min a b) (max a b)              ; Minimum/maximum of two values
+(min a b ...) (max a b ...)      ; Minimum/maximum of two or more values
+
+; min and max take two or more operands. (min a b c) is (min (min a b) c).
+;   Each operand is evaluated once, in the order written.
 
 ; + - * / % take numeric operands, and the checker rejects anything else:
 ;   Integers of any width (Int, I8..I64, U8..U64, a range type, an alias of

@@ -22,6 +22,7 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
 slop_string ctype_build_fn_args_str(slop_arena* arena, types_SExpr* args_expr);
 slop_string ctype_sexpr_to_type_string(slop_arena* arena, types_SExpr* expr);
 slop_string ctype_param_slop_type_string(slop_arena* arena, types_SExpr* param);
+uint8_t ctype_is_length_range_base(slop_string name);
 slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_ptr items, int64_t len);
 slop_option_types_ResolvedType_ptr ctype_get_node_resolved_type(types_SExpr* expr);
 slop_string ctype_resolved_type_to_c(slop_arena* arena, types_ResolvedType* rt, slop_list_ctype_ModulePackage packages);
@@ -124,9 +125,9 @@ slop_string ctype_module_c_prefix(slop_arena* arena, slop_list_ctype_ModulePacka
         int64_t i = 0;
         __auto_type result = c_mod_name;
         while (i < len) {
-            __auto_type _mv_250 = ({ __auto_type _lst = packages; size_t _idx = (size_t)i; slop_option_ctype_ModulePackage _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_250.has_value) {
-                __auto_type entry = _mv_250.value;
+            __auto_type _mv_257 = ({ __auto_type _lst = packages; size_t _idx = (size_t)i; slop_option_ctype_ModulePackage _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_257.has_value) {
+                __auto_type entry = _mv_257.value;
                 if (string_eq(entry.module_name, mod_name)) {
                     {
                         __auto_type c_package = ctype_to_c_name(arena, entry.package);
@@ -136,7 +137,7 @@ slop_string ctype_module_c_prefix(slop_arena* arena, slop_list_ctype_ModulePacka
                     }
                     i = len;
                 }
-            } else if (!_mv_250.has_value) {
+            } else if (!_mv_257.has_value) {
             }
             i = (i + 1);
         }
@@ -150,9 +151,9 @@ uint8_t ctype_is_package_qualified(slop_arena* arena, slop_list_ctype_ModulePack
         int64_t i = 0;
         uint8_t found = 0;
         while (i < len) {
-            __auto_type _mv_251 = ({ __auto_type _lst = packages; size_t _idx = (size_t)i; slop_option_ctype_ModulePackage _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_251.has_value) {
-                __auto_type entry = _mv_251.value;
+            __auto_type _mv_258 = ({ __auto_type _lst = packages; size_t _idx = (size_t)i; slop_option_ctype_ModulePackage _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_258.has_value) {
+                __auto_type entry = _mv_258.value;
                 {
                     __auto_type prefix = string_concat(arena, ctype_module_c_prefix(arena, packages, entry.module_name), SLOP_STR("_"));
                     if (std_strlib_starts_with(c_name, prefix)) {
@@ -160,7 +161,7 @@ uint8_t ctype_is_package_qualified(slop_arena* arena, slop_list_ctype_ModulePack
                         i = len;
                     }
                 }
-            } else if (!_mv_251.has_value) {
+            } else if (!_mv_258.has_value) {
             }
             i = (i + 1);
         }
@@ -169,9 +170,9 @@ uint8_t ctype_is_package_qualified(slop_arena* arena, slop_list_ctype_ModulePack
 }
 
 slop_option_ctype_ModulePackage ctype_parse_module_package(slop_arena* arena, slop_string spec) {
-    __auto_type _mv_252 = std_strlib_index_of(spec, SLOP_STR("="));
-    if (_mv_252.has_value) {
-        __auto_type eq_pos = _mv_252.value;
+    __auto_type _mv_259 = std_strlib_index_of(spec, SLOP_STR("="));
+    if (_mv_259.has_value) {
+        __auto_type eq_pos = _mv_259.value;
         {
             __auto_type len = ((int64_t)(spec.len));
             __auto_type mod_name = std_strlib_substring(arena, spec, 0, eq_pos);
@@ -182,7 +183,7 @@ slop_option_ctype_ModulePackage ctype_parse_module_package(slop_arena* arena, sl
                 return (slop_option_ctype_ModulePackage){.has_value = 1, .value = (ctype_ModulePackage){mod_name, package}};
             }
         }
-    } else if (!_mv_252.has_value) {
+    } else if (!_mv_259.has_value) {
         return (slop_option_ctype_ModulePackage){.has_value = false};
     }
     SLOP_UNREACHABLE();
@@ -266,18 +267,18 @@ uint8_t ctype_is_type_variable(slop_string name) {
 
 slop_string ctype_to_c_type(slop_arena* arena, types_SExpr* expr) {
     SLOP_PRE(((expr != NULL)), "(!= expr nil)");
-    __auto_type _mv_253 = (*expr);
-    switch (_mv_253.tag) {
+    __auto_type _mv_260 = (*expr);
+    switch (_mv_260.tag) {
         case types_SExpr_sym:
         {
-            __auto_type sym = _mv_253.data.sym;
+            __auto_type sym = _mv_260.data.sym;
             {
                 __auto_type name = sym.name;
-                __auto_type _mv_254 = ctype_builtin_type_c(arena, name);
-                if (_mv_254.has_value) {
-                    __auto_type c_type = _mv_254.value;
+                __auto_type _mv_261 = ctype_builtin_type_c(arena, name);
+                if (_mv_261.has_value) {
+                    __auto_type c_type = _mv_261.value;
                     return c_type;
-                } else if (!_mv_254.has_value) {
+                } else if (!_mv_261.has_value) {
                     if (ctype_is_type_variable(name)) {
                         return SLOP_STR("int64_t");
                     } else {
@@ -289,17 +290,17 @@ slop_string ctype_to_c_type(slop_arena* arena, types_SExpr* expr) {
         }
         case types_SExpr_lst:
         {
-            __auto_type lst = _mv_253.data.lst;
+            __auto_type lst = _mv_260.data.lst;
             return ctype_to_c_type_compound(arena, lst.items);
         }
         case types_SExpr_str:
         {
-            __auto_type _ = _mv_253.data.str;
+            __auto_type _ = _mv_260.data.str;
             return SLOP_STR("void*");
         }
         case types_SExpr_num:
         {
-            __auto_type _ = _mv_253.data.num;
+            __auto_type _ = _mv_260.data.num;
             return SLOP_STR("void*");
         }
     }
@@ -312,25 +313,25 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
         if (len < 1) {
             return SLOP_STR("void*");
         } else {
-            __auto_type _mv_255 = ({ __auto_type _lst = items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_255.has_value) {
-                __auto_type first_expr = _mv_255.value;
-                __auto_type _mv_256 = (*first_expr);
-                switch (_mv_256.tag) {
+            __auto_type _mv_262 = ({ __auto_type _lst = items; size_t _idx = (size_t)0; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_262.has_value) {
+                __auto_type first_expr = _mv_262.value;
+                __auto_type _mv_263 = (*first_expr);
+                switch (_mv_263.tag) {
                     case types_SExpr_sym:
                     {
-                        __auto_type head_sym = _mv_256.data.sym;
+                        __auto_type head_sym = _mv_263.data.sym;
                         {
                             __auto_type head = head_sym.name;
                             if (string_eq(head, SLOP_STR("Ptr"))) {
                                 if (len < 2) {
                                     return SLOP_STR("void*");
                                 } else {
-                                    __auto_type _mv_257 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_257.has_value) {
-                                        __auto_type inner = _mv_257.value;
+                                    __auto_type _mv_264 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_264.has_value) {
+                                        __auto_type inner = _mv_264.value;
                                         return string_concat(arena, ctype_to_c_type(arena, inner), SLOP_STR("*"));
-                                    } else if (!_mv_257.has_value) {
+                                    } else if (!_mv_264.has_value) {
                                         return SLOP_STR("void*");
                                     }
                                     SLOP_UNREACHABLE();
@@ -339,11 +340,11 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("void*");
                                 } else {
-                                    __auto_type _mv_258 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_258.has_value) {
-                                        __auto_type inner = _mv_258.value;
+                                    __auto_type _mv_265 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_265.has_value) {
+                                        __auto_type inner = _mv_265.value;
                                         return string_concat(arena, ctype_to_c_type(arena, inner), SLOP_STR("*"));
-                                    } else if (!_mv_258.has_value) {
+                                    } else if (!_mv_265.has_value) {
                                         return SLOP_STR("void*");
                                     }
                                     SLOP_UNREACHABLE();
@@ -352,15 +353,15 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("/* TRANSPILER_ERROR: Option requires inner type */");
                                 } else {
-                                    __auto_type _mv_259 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_259.has_value) {
-                                        __auto_type inner = _mv_259.value;
+                                    __auto_type _mv_266 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_266.has_value) {
+                                        __auto_type inner = _mv_266.value;
                                         {
                                             __auto_type inner_c = ctype_to_c_type(arena, inner);
                                             __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, ({ slop_list_ctype_ModulePackage _ll = (slop_list_ctype_ModulePackage){ .data = (ctype_ModulePackage*)slop_arena_alloc(arena, 0 * sizeof(ctype_ModulePackage)), .len = 0, .cap = 0, .arena = arena }; _ll; }));
                                             return string_concat(arena, SLOP_STR("slop_option_"), inner_id);
                                         }
-                                    } else if (!_mv_259.has_value) {
+                                    } else if (!_mv_266.has_value) {
                                         return SLOP_STR("/* TRANSPILER_ERROR: Option requires inner type */");
                                     }
                                     SLOP_UNREACHABLE();
@@ -375,15 +376,15 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("slop_list_void");
                                 } else {
-                                    __auto_type _mv_260 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_260.has_value) {
-                                        __auto_type inner = _mv_260.value;
+                                    __auto_type _mv_267 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_267.has_value) {
+                                        __auto_type inner = _mv_267.value;
                                         {
                                             __auto_type inner_c = ctype_to_c_type(arena, inner);
                                             __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, ({ slop_list_ctype_ModulePackage _ll = (slop_list_ctype_ModulePackage){ .data = (ctype_ModulePackage*)slop_arena_alloc(arena, 0 * sizeof(ctype_ModulePackage)), .len = 0, .cap = 0, .arena = arena }; _ll; }));
                                             return string_concat(arena, SLOP_STR("slop_list_"), inner_id);
                                         }
-                                    } else if (!_mv_260.has_value) {
+                                    } else if (!_mv_267.has_value) {
                                         return SLOP_STR("slop_list_void");
                                     }
                                     SLOP_UNREACHABLE();
@@ -396,11 +397,11 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("void*");
                                 } else {
-                                    __auto_type _mv_261 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_261.has_value) {
-                                        __auto_type inner = _mv_261.value;
+                                    __auto_type _mv_268 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_268.has_value) {
+                                        __auto_type inner = _mv_268.value;
                                         return string_concat(arena, ctype_to_c_type(arena, inner), SLOP_STR("*"));
-                                    } else if (!_mv_261.has_value) {
+                                    } else if (!_mv_268.has_value) {
                                         return SLOP_STR("void*");
                                     }
                                     SLOP_UNREACHABLE();
@@ -409,15 +410,15 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("slop_chan_void");
                                 } else {
-                                    __auto_type _mv_262 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_262.has_value) {
-                                        __auto_type inner = _mv_262.value;
+                                    __auto_type _mv_269 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_269.has_value) {
+                                        __auto_type inner = _mv_269.value;
                                         {
                                             __auto_type inner_c = ctype_to_c_type(arena, inner);
                                             __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, ({ slop_list_ctype_ModulePackage _ll = (slop_list_ctype_ModulePackage){ .data = (ctype_ModulePackage*)slop_arena_alloc(arena, 0 * sizeof(ctype_ModulePackage)), .len = 0, .cap = 0, .arena = arena }; _ll; }));
                                             return string_concat(arena, SLOP_STR("slop_chan_"), inner_id);
                                         }
-                                    } else if (!_mv_262.has_value) {
+                                    } else if (!_mv_269.has_value) {
                                         return SLOP_STR("slop_chan_void");
                                     }
                                     SLOP_UNREACHABLE();
@@ -426,15 +427,15 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                                 if (len < 2) {
                                     return SLOP_STR("slop_thread_void");
                                 } else {
-                                    __auto_type _mv_263 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                                    if (_mv_263.has_value) {
-                                        __auto_type inner = _mv_263.value;
+                                    __auto_type _mv_270 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                                    if (_mv_270.has_value) {
+                                        __auto_type inner = _mv_270.value;
                                         {
                                             __auto_type inner_c = ctype_to_c_type(arena, inner);
                                             __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, ({ slop_list_ctype_ModulePackage _ll = (slop_list_ctype_ModulePackage){ .data = (ctype_ModulePackage*)slop_arena_alloc(arena, 0 * sizeof(ctype_ModulePackage)), .len = 0, .cap = 0, .arena = arena }; _ll; }));
                                             return string_concat(arena, SLOP_STR("slop_thread_"), inner_id);
                                         }
-                                    } else if (!_mv_263.has_value) {
+                                    } else if (!_mv_270.has_value) {
                                         return SLOP_STR("slop_thread_void");
                                     }
                                     SLOP_UNREACHABLE();
@@ -444,11 +445,11 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                             } else if (string_eq(head, SLOP_STR("Int"))) {
                                 return ctype_range_type_to_c_type(arena, items, len);
                             } else {
-                                __auto_type _mv_264 = ctype_builtin_type_c(arena, head);
-                                if (_mv_264.has_value) {
-                                    __auto_type c_type = _mv_264.value;
+                                __auto_type _mv_271 = ctype_builtin_type_c(arena, head);
+                                if (_mv_271.has_value) {
+                                    __auto_type c_type = _mv_271.value;
                                     return c_type;
-                                } else if (!_mv_264.has_value) {
+                                } else if (!_mv_271.has_value) {
                                     return ctype_to_c_name(arena, head);
                                 }
                                 SLOP_UNREACHABLE();
@@ -459,7 +460,7 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
                         return SLOP_STR("void*");
                     }
                 }
-            } else if (!_mv_255.has_value) {
+            } else if (!_mv_262.has_value) {
                 return SLOP_STR("void*");
             }
             SLOP_UNREACHABLE();
@@ -468,11 +469,11 @@ slop_string ctype_to_c_type_compound(slop_arena* arena, slop_list_types_SExpr_pt
 }
 
 slop_string ctype_build_fn_args_str(slop_arena* arena, types_SExpr* args_expr) {
-    __auto_type _mv_265 = (*args_expr);
-    switch (_mv_265.tag) {
+    __auto_type _mv_272 = (*args_expr);
+    switch (_mv_272.tag) {
         case types_SExpr_lst:
         {
-            __auto_type args_list = _mv_265.data.lst;
+            __auto_type args_list = _mv_272.data.lst;
             {
                 __auto_type arg_items = args_list.items;
                 __auto_type arg_count = ((int64_t)((arg_items).len));
@@ -483,9 +484,9 @@ slop_string ctype_build_fn_args_str(slop_arena* arena, types_SExpr* args_expr) {
                         __auto_type result = SLOP_STR("(");
                         int64_t i = 0;
                         while (i < arg_count) {
-                            __auto_type _mv_266 = ({ __auto_type _lst = arg_items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                            if (_mv_266.has_value) {
-                                __auto_type arg_expr = _mv_266.value;
+                            __auto_type _mv_273 = ({ __auto_type _lst = arg_items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                            if (_mv_273.has_value) {
+                                __auto_type arg_expr = _mv_273.value;
                                 {
                                     __auto_type arg_type = ctype_to_c_type(arena, arg_expr);
                                     if (i > 0) {
@@ -494,7 +495,7 @@ slop_string ctype_build_fn_args_str(slop_arena* arena, types_SExpr* args_expr) {
                                         result = string_concat(arena, result, arg_type);
                                     }
                                 }
-                            } else if (!_mv_266.has_value) {
+                            } else if (!_mv_273.has_value) {
                                 /* empty list */;
                             }
                             i = (i + 1);
@@ -512,25 +513,25 @@ slop_string ctype_build_fn_args_str(slop_arena* arena, types_SExpr* args_expr) {
 
 slop_string ctype_sexpr_to_type_string(slop_arena* arena, types_SExpr* expr) {
     SLOP_PRE(((expr != NULL)), "(!= expr nil)");
-    __auto_type _mv_267 = (*expr);
-    switch (_mv_267.tag) {
+    __auto_type _mv_274 = (*expr);
+    switch (_mv_274.tag) {
         case types_SExpr_sym:
         {
-            __auto_type sym = _mv_267.data.sym;
+            __auto_type sym = _mv_274.data.sym;
             return sym.name;
         }
         case types_SExpr_lst:
         {
-            __auto_type lst = _mv_267.data.lst;
+            __auto_type lst = _mv_274.data.lst;
             {
                 __auto_type items = lst.items;
                 __auto_type len = ((int64_t)((items).len));
                 __auto_type result = SLOP_STR("(");
                 int64_t i = 0;
                 while (i < len) {
-                    __auto_type _mv_268 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                    if (_mv_268.has_value) {
-                        __auto_type item_expr = _mv_268.value;
+                    __auto_type _mv_275 = ({ __auto_type _lst = items; size_t _idx = (size_t)i; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                    if (_mv_275.has_value) {
+                        __auto_type item_expr = _mv_275.value;
                         {
                             __auto_type item_str = ctype_sexpr_to_type_string(arena, item_expr);
                             if (i > 0) {
@@ -539,7 +540,7 @@ slop_string ctype_sexpr_to_type_string(slop_arena* arena, types_SExpr* expr) {
                                 result = string_concat(arena, result, item_str);
                             }
                         }
-                    } else if (!_mv_268.has_value) {
+                    } else if (!_mv_275.has_value) {
                     }
                     i = (i + 1);
                 }
@@ -548,7 +549,7 @@ slop_string ctype_sexpr_to_type_string(slop_arena* arena, types_SExpr* expr) {
         }
         case types_SExpr_num:
         {
-            __auto_type n = _mv_267.data.num;
+            __auto_type n = _mv_274.data.num;
             return n.raw;
         }
         default: {
@@ -559,20 +560,20 @@ slop_string ctype_sexpr_to_type_string(slop_arena* arena, types_SExpr* expr) {
 
 slop_string ctype_param_slop_type_string(slop_arena* arena, types_SExpr* param) {
     SLOP_PRE(((param != NULL)), "(!= param nil)");
-    __auto_type _mv_269 = (*param);
-    switch (_mv_269.tag) {
+    __auto_type _mv_276 = (*param);
+    switch (_mv_276.tag) {
         case types_SExpr_lst:
         {
-            __auto_type lst = _mv_269.data.lst;
+            __auto_type lst = _mv_276.data.lst;
             {
                 __auto_type items = lst.items;
                 __auto_type len = ((int64_t)((items).len));
                 if (len >= 2) {
-                    __auto_type _mv_270 = ({ __auto_type _lst = items; size_t _idx = (size_t)(len - 1); slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                    if (_mv_270.has_value) {
-                        __auto_type type_expr = _mv_270.value;
+                    __auto_type _mv_277 = ({ __auto_type _lst = items; size_t _idx = (size_t)(len - 1); slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                    if (_mv_277.has_value) {
+                        __auto_type type_expr = _mv_277.value;
                         return ctype_sexpr_to_type_string(arena, type_expr);
-                    } else if (!_mv_270.has_value) {
+                    } else if (!_mv_277.has_value) {
                         return SLOP_STR("");
                     }
                     SLOP_UNREACHABLE();
@@ -587,6 +588,10 @@ slop_string ctype_param_slop_type_string(slop_arena* arena, types_SExpr* param) 
     }
 }
 
+uint8_t ctype_is_length_range_base(slop_string name) {
+    return (string_eq(name, SLOP_STR("String")) || string_eq(name, SLOP_STR("Bytes")));
+}
+
 slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_ptr items, int64_t len) {
     if (len < 4) {
         return SLOP_STR("int64_t");
@@ -596,14 +601,14 @@ slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_
             int64_t max_val = ((int64_t)(0));
             uint8_t has_min = 0;
             uint8_t has_max = 0;
-            __auto_type _mv_271 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_271.has_value) {
-                __auto_type min_expr = _mv_271.value;
-                __auto_type _mv_272 = (*min_expr);
-                switch (_mv_272.tag) {
+            __auto_type _mv_278 = ({ __auto_type _lst = items; size_t _idx = (size_t)1; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_278.has_value) {
+                __auto_type min_expr = _mv_278.value;
+                __auto_type _mv_279 = (*min_expr);
+                switch (_mv_279.tag) {
                     case types_SExpr_num:
                     {
-                        __auto_type n = _mv_272.data.num;
+                        __auto_type n = _mv_279.data.num;
                         has_min = 1;
                         min_val = ((int64_t)(n.int_value));
                         break;
@@ -612,16 +617,16 @@ slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_
                         break;
                     }
                 }
-            } else if (!_mv_271.has_value) {
+            } else if (!_mv_278.has_value) {
             }
-            __auto_type _mv_273 = ({ __auto_type _lst = items; size_t _idx = (size_t)3; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-            if (_mv_273.has_value) {
-                __auto_type max_expr = _mv_273.value;
-                __auto_type _mv_274 = (*max_expr);
-                switch (_mv_274.tag) {
+            __auto_type _mv_280 = ({ __auto_type _lst = items; size_t _idx = (size_t)3; slop_option_types_SExpr_ptr _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+            if (_mv_280.has_value) {
+                __auto_type max_expr = _mv_280.value;
+                __auto_type _mv_281 = (*max_expr);
+                switch (_mv_281.tag) {
                     case types_SExpr_num:
                     {
-                        __auto_type n = _mv_274.data.num;
+                        __auto_type n = _mv_281.data.num;
                         has_max = 1;
                         max_val = ((int64_t)(n.int_value));
                         break;
@@ -630,7 +635,7 @@ slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_
                         break;
                     }
                 }
-            } else if (!_mv_273.has_value) {
+            } else if (!_mv_280.has_value) {
             }
             if (has_min && has_max) {
                 if ((min_val >= 0) && (max_val <= 255)) {
@@ -653,26 +658,26 @@ slop_string ctype_range_type_to_c_type(slop_arena* arena, slop_list_types_SExpr_
 
 slop_option_types_ResolvedType_ptr ctype_get_node_resolved_type(types_SExpr* expr) {
     SLOP_PRE(((expr != NULL)), "(!= expr nil)");
-    __auto_type _mv_275 = (*expr);
-    switch (_mv_275.tag) {
+    __auto_type _mv_282 = (*expr);
+    switch (_mv_282.tag) {
         case types_SExpr_sym:
         {
-            __auto_type sym = _mv_275.data.sym;
+            __auto_type sym = _mv_282.data.sym;
             return sym.resolved_type;
         }
         case types_SExpr_str:
         {
-            __auto_type str = _mv_275.data.str;
+            __auto_type str = _mv_282.data.str;
             return str.resolved_type;
         }
         case types_SExpr_num:
         {
-            __auto_type num = _mv_275.data.num;
+            __auto_type num = _mv_282.data.num;
             return num.resolved_type;
         }
         case types_SExpr_lst:
         {
-            __auto_type lst = _mv_275.data.lst;
+            __auto_type lst = _mv_282.data.lst;
             return lst.resolved_type;
         }
     }
@@ -685,11 +690,11 @@ slop_string ctype_resolved_type_to_c(slop_arena* arena, types_ResolvedType* rt, 
         __auto_type kind = (*rt).kind;
         __auto_type name = (*rt).name;
         if (kind == types_ResolvedTypeKind_rk_primitive) {
-            __auto_type _mv_276 = ctype_builtin_type_c(arena, name);
-            if (_mv_276.has_value) {
-                __auto_type c = _mv_276.value;
+            __auto_type _mv_283 = ctype_builtin_type_c(arena, name);
+            if (_mv_283.has_value) {
+                __auto_type c = _mv_283.value;
                 return c;
-            } else if (!_mv_276.has_value) {
+            } else if (!_mv_283.has_value) {
                 return ctype_to_c_name(arena, name);
             }
             SLOP_UNREACHABLE();
@@ -698,19 +703,19 @@ slop_string ctype_resolved_type_to_c(slop_arena* arena, types_ResolvedType* rt, 
         } else if ((kind == types_ResolvedTypeKind_rk_record) || ((kind == types_ResolvedTypeKind_rk_union) || (kind == types_ResolvedTypeKind_rk_enum))) {
             {
                 __auto_type c_name = ctype_to_c_name(arena, name);
-                __auto_type _mv_277 = (*rt).module_name;
-                if (_mv_277.has_value) {
-                    __auto_type mod_name = _mv_277.value;
+                __auto_type _mv_284 = (*rt).module_name;
+                if (_mv_284.has_value) {
+                    __auto_type mod_name = _mv_284.value;
                     return string_concat(arena, string_concat(arena, ctype_module_c_prefix(arena, packages, mod_name), SLOP_STR("_")), c_name);
-                } else if (!_mv_277.has_value) {
+                } else if (!_mv_284.has_value) {
                     return c_name;
                 }
                 SLOP_UNREACHABLE();
             }
         } else if (kind == types_ResolvedTypeKind_rk_ptr) {
-            __auto_type _mv_278 = (*rt).inner_type;
-            if (_mv_278.has_value) {
-                __auto_type inner = _mv_278.value;
+            __auto_type _mv_285 = (*rt).inner_type;
+            if (_mv_285.has_value) {
+                __auto_type inner = _mv_285.value;
                 {
                     __auto_type inner_kind = (*inner).kind;
                     if ((inner_kind == types_ResolvedTypeKind_rk_chan) || (inner_kind == types_ResolvedTypeKind_rk_thread)) {
@@ -719,31 +724,31 @@ slop_string ctype_resolved_type_to_c(slop_arena* arena, types_ResolvedType* rt, 
                         return string_concat(arena, ctype_resolved_type_to_c(arena, inner, packages), SLOP_STR("*"));
                     }
                 }
-            } else if (!_mv_278.has_value) {
+            } else if (!_mv_285.has_value) {
                 return SLOP_STR("void*");
             }
             SLOP_UNREACHABLE();
         } else if (kind == types_ResolvedTypeKind_rk_option) {
-            __auto_type _mv_279 = (*rt).inner_type;
-            if (_mv_279.has_value) {
-                __auto_type inner = _mv_279.value;
+            __auto_type _mv_286 = (*rt).inner_type;
+            if (_mv_286.has_value) {
+                __auto_type inner = _mv_286.value;
                 {
                     __auto_type inner_c = ctype_resolved_type_to_c(arena, inner, packages);
                     return string_concat(arena, SLOP_STR("slop_option_"), ctype_type_to_identifier(arena, inner_c, packages));
                 }
-            } else if (!_mv_279.has_value) {
+            } else if (!_mv_286.has_value) {
                 return SLOP_STR("/* TRANSPILER_ERROR: Option requires inner type */");
             }
             SLOP_UNREACHABLE();
         } else if (kind == types_ResolvedTypeKind_rk_list) {
-            __auto_type _mv_280 = (*rt).inner_type;
-            if (_mv_280.has_value) {
-                __auto_type inner = _mv_280.value;
+            __auto_type _mv_287 = (*rt).inner_type;
+            if (_mv_287.has_value) {
+                __auto_type inner = _mv_287.value;
                 {
                     __auto_type inner_c = ctype_resolved_type_to_c(arena, inner, packages);
                     return string_concat(arena, SLOP_STR("slop_list_"), ctype_type_to_identifier(arena, inner_c, packages));
                 }
-            } else if (!_mv_280.has_value) {
+            } else if (!_mv_287.has_value) {
                 return SLOP_STR("slop_list_void");
             }
             SLOP_UNREACHABLE();
@@ -760,37 +765,37 @@ slop_string ctype_resolved_type_to_c(slop_arena* arena, types_ResolvedType* rt, 
         } else if (kind == types_ResolvedTypeKind_rk_function) {
             return SLOP_STR("void*");
         } else if (kind == types_ResolvedTypeKind_rk_array) {
-            __auto_type _mv_281 = (*rt).inner_type;
-            if (_mv_281.has_value) {
-                __auto_type inner = _mv_281.value;
+            __auto_type _mv_288 = (*rt).inner_type;
+            if (_mv_288.has_value) {
+                __auto_type inner = _mv_288.value;
                 return string_concat(arena, ctype_resolved_type_to_c(arena, inner, packages), SLOP_STR("*"));
-            } else if (!_mv_281.has_value) {
+            } else if (!_mv_288.has_value) {
                 return SLOP_STR("void*");
             }
             SLOP_UNREACHABLE();
         } else if (kind == types_ResolvedTypeKind_rk_chan) {
-            __auto_type _mv_282 = (*rt).inner_type;
-            if (_mv_282.has_value) {
-                __auto_type inner = _mv_282.value;
+            __auto_type _mv_289 = (*rt).inner_type;
+            if (_mv_289.has_value) {
+                __auto_type inner = _mv_289.value;
                 {
                     __auto_type inner_c = ctype_resolved_type_to_c(arena, inner, packages);
                     __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, packages);
                     return string_concat(arena, string_concat(arena, SLOP_STR("slop_chan_"), inner_id), SLOP_STR("*"));
                 }
-            } else if (!_mv_282.has_value) {
+            } else if (!_mv_289.has_value) {
                 return SLOP_STR("slop_chan_int*");
             }
             SLOP_UNREACHABLE();
         } else if (kind == types_ResolvedTypeKind_rk_thread) {
-            __auto_type _mv_283 = (*rt).inner_type;
-            if (_mv_283.has_value) {
-                __auto_type inner = _mv_283.value;
+            __auto_type _mv_290 = (*rt).inner_type;
+            if (_mv_290.has_value) {
+                __auto_type inner = _mv_290.value;
                 {
                     __auto_type inner_c = ctype_resolved_type_to_c(arena, inner, packages);
                     __auto_type inner_id = ctype_type_to_identifier(arena, inner_c, packages);
                     return string_concat(arena, string_concat(arena, SLOP_STR("slop_thread_"), inner_id), SLOP_STR("*"));
                 }
-            } else if (!_mv_283.has_value) {
+            } else if (!_mv_290.has_value) {
                 return SLOP_STR("slop_thread_int*");
             }
             SLOP_UNREACHABLE();

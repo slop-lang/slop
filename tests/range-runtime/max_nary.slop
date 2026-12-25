@@ -1,0 +1,15 @@
+;; As min_nary, for max, and with the operand that leaves the range in the
+;; middle (#349).
+
+(module main
+  (type Band (Int 10 .. 20))
+
+  (fn highest ((n Int))
+    (@intent "The greatest of 10, n, 20 and 15, which may be above the range")
+    (@spec ((Int) -> Band))
+    (max 10 n 20 15))
+
+  (fn main ()
+    (@intent "Return 31 as a Band")
+    (@spec (() -> Int))
+    (cast Int (highest 31))))

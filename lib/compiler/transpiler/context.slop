@@ -41,7 +41,7 @@
     ;; Union variant tracking (for hash/eq generation)
     UnionVariantEntry ctx-register-union-variant ctx-get-union-variants
     ;; Result type tracking
-    ResultType ctx-register-result-type ctx-has-result-type ctx-get-result-types
+    ResultType ctx-register-result-type ctx-has-result-type ctx-get-result-types ctx-result-slot-c-type
     ;; Current function result type (for ok/error expressions)
     ctx-set-current-result-type ctx-get-current-result-type ctx-clear-current-result-type
     ;; Current function return type (for typed none in returns)
@@ -51,6 +51,8 @@
     ctx-range-bounds-of ctx-range-wrap ctx-lookup-field-slop-type-by-index
     ;; Capture return value mode (for postconditions)
     ctx-set-capture-retval ctx-is-capture-retval
+    ;; Const value mode (C that lands in a #define or at file scope)
+    ctx-set-const-value ctx-in-const-value
     ctx-set-post-exit ctx-is-post-exit ctx-post-exit-used ctx-restore-post-exit ctx-exit-code
     ;; Scoped arenas open at the current point (with-arena), freed on return
     ctx-push-open-arena ctx-pop-open-arena ctx-take-open-arenas ctx-restore-open-arenas
@@ -333,6 +335,9 @@
       (gensym-counter Int)
       ;; Flag to capture return values to _retval (for postconditions)
       (capture-to-retval Bool)
+      ;; A const's value is being emitted: its C lands in a #define or a
+      ;; file-scope initialiser, where a statement expression is not allowed
+      (const-value Bool)
       ;; Every return leaves through the postcondition checks: it jumps to
       ;; the label emitted before them rather than returning directly
       (post-exit Bool)
@@ -443,6 +448,7 @@
       (set! (deref ctx) c-name-aliases (list-new arena FuncCNameAlias))
       (set! (deref ctx) gensym-counter 0)
       (set! (deref ctx) capture-to-retval false)
+      (set! (deref ctx) const-value false)
       (set! (deref ctx) post-exit false)
       (set! (deref ctx) post-exit-used false)
       (set! (deref ctx) open-arenas (list-new arena String))
@@ -1882,6 +1888,25 @@
         (set! i (+ i 1)))
       found))
 
+  (fn ctx-result-slot-c-type ((ctx (Ptr TranspileContext)) (c-name String) (is-ok Bool))
+    (@intent "The C type of a registered Result's ok or error slot, empty when no Result of that name is registered")
+    (@spec (((Ptr TranspileContext) String Bool) -> String))
+    (@pre {ctx != nil})
+    ;; A Unit slot is registered as void; emit-single-result-type-header is
+    ;; what stores it as a uint8_t.
+    (let ((types (. (deref ctx) result-types))
+          (len (list-len types))
+          (mut i 0)
+          (mut slot ""))
+      (while (and (< i len) (string-eq slot ""))
+        (match (list-get types i)
+          ((some entry)
+            (when (string-eq (. entry c-name) c-name)
+              (set! slot (if is-ok (. entry ok-type) (. entry err-type)))))
+          ((none) (do)))
+        (set! i (+ i 1)))
+      slot))
+
   (fn ctx-get-result-types ((ctx (Ptr TranspileContext)))
     (@intent "Get all registered Result types")
     (@spec (((Ptr TranspileContext)) -> (List ResultType)))
@@ -2117,6 +2142,26 @@
     (@spec (((Ptr TranspileContext)) -> Bool))
     (@pre {ctx != nil})
     (. (deref ctx) capture-to-retval))
+
+  ;; ============================================================
+  ;; Const Value Mode
+  ;; ============================================================
+
+  ;; A const's value is emitted into a #define or a file-scope initialiser.
+  ;; C allows no statement expression there, so a form that would bind its
+  ;; operands to temporaries (min, max) emits a plain expression instead.
+
+  (fn ctx-set-const-value ((ctx (Ptr TranspileContext)) (enabled Bool))
+    (@intent "Enter or leave the emission of a const's value")
+    (@spec (((Ptr TranspileContext) Bool) -> Unit))
+    (@pre {ctx != nil})
+    (set! (deref ctx) const-value enabled))
+
+  (fn ctx-in-const-value ((ctx (Ptr TranspileContext)))
+    (@intent "Whether the C being emitted is a const's value, where a statement expression is not allowed")
+    (@spec (((Ptr TranspileContext)) -> Bool))
+    (@pre {ctx != nil})
+    (. (deref ctx) const-value))
 
   ;; A function with a @post (or @assume) checks it on the way out. Its body
   ;; is emitted with post-exit set: a return anywhere in it -- an explicit

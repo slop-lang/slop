@@ -1,0 +1,139 @@
+(module test-ok-empty-do
+  (@intent "(ok (do)) builds a (Result Unit E), as (ok unit) does")
+
+  ;; An empty (do) lowers to a void statement expression, which is right where
+  ;; its value is discarded. As the payload of ok it initialised the uint8_t a
+  ;; Unit is stored as, and cc rejected the void initialiser. (ok unit) always
+  ;; worked; (do) is the same value (#301).
+  ;;
+  ;; That holds where the slot is Unit. Anywhere else an empty (do) payload is
+  ;; an error: tests/unit-payload-negative.
+
+  (type E (enum bad worse))
+  (type Outcome (Result Unit E))
+
+  (type Counter (record (n Int)))
+
+  (fn tail-ok ((n Int))
+    (@intent "(ok (do)) as the whole body")
+    (@spec ((Int) -> (Result Unit E)))
+    (ok (do)))
+
+  (fn branch-ok ((n Int))
+    (@intent "(ok (do)) in one branch of an if")
+    (@spec ((Int) -> (Result Unit E)))
+    (if (> n 0)
+      (ok (do))
+      (error 'bad)))
+
+  (fn match-ok ((o (Option Int)))
+    (@intent "(ok (do)) in a match arm")
+    (@spec (((Option Int)) -> (Result Unit E)))
+    (match o
+      ((some _) (ok (do)))
+      ((none) (error 'worse))))
+
+  (fn early-ok ((n Int))
+    (@intent "(ok (do)) in an early return, and after other statements")
+    (@spec ((Int) -> (Result Unit E)))
+    (when (> n 10)
+      (return (ok (do))))
+    (let ((m (+ n 1)))
+      (if (> m 0)
+        (ok (do))
+        (error 'bad))))
+
+  (fn alias-ok ((n Int))
+    (@intent "(ok (do)) for a Result alias")
+    (@spec ((Int) -> Outcome))
+    (if (> n 0)
+      (ok (do))
+      (error 'bad)))
+
+  (fn chained ((n Int))
+    (@intent "? over a function that returned (ok (do))")
+    (@spec ((Int) -> (Result Unit E)))
+    (? (branch-ok n))
+    (ok (do)))
+
+  (fn unit-ok ((n Int))
+    (@intent "(ok unit), the spelling that always worked")
+    (@spec ((Int) -> (Result Unit E)))
+    (if (> n 0)
+      (ok unit)
+      (error 'bad)))
+
+  (fn bump ((c (Ptr Counter)))
+    (@intent "A Unit function whose last form is a (do) with a body")
+    (@spec (((Ptr Counter)) -> Unit))
+    (do
+      (set! (. c n) (+ (. c n) 1))))
+
+  (fn nothing ((c (Ptr Counter)))
+    (@intent "A Unit function whose last form is an empty (do)")
+    (@spec (((Ptr Counter)) -> Unit))
+    (do))
+
+  (fn is-ok ((r (Result Unit E)))
+    (@intent "1 for ok, 0 for error")
+    (@spec (((Result Unit E)) -> Int))
+    (match r
+      ((ok _) 1)
+      ((error _) 0)))
+
+  (fn stored-ok ()
+    (@intent "(ok (do)) stored in a map of (Result Unit E), where the slot is the map's value type")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((mut m (map-new arena String (Result Unit E))))
+        (map-put m "a" (ok (do)))
+        (match (map-get m "a")
+          ((some r) (is-ok r))
+          ((none) 0)))))
+
+  (fn main ()
+    (@intent "Entry point: non-zero exit if any Result is the wrong variant")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((mut fails 0)
+            (c (arena-alloc arena Counter)))
+        (set! (. c n) 0)
+        (when (!= (is-ok (tail-ok 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (branch-ok 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (branch-ok 0)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (match-ok (some 3))) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (match-ok (none))) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (early-ok 11)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (early-ok 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (early-ok -5)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (chained 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (chained 0)) 0)
+          (set! fails (+ fails 1)))
+        (when (!= (is-ok (unit-ok 1)) 1)
+          (set! fails (+ fails 1)))
+        (when (!= (stored-ok) 1)
+          (set! fails (+ fails 1)))
+        (match (alias-ok 1)
+          ((ok _) (do))
+          ((error _) (set! fails (+ fails 1))))
+        (match (alias-ok 0)
+          ((ok _) (set! fails (+ fails 1)))
+          ((error e)
+            (when (!= e 'bad)
+              (set! fails (+ fails 1)))))
+        ;; An empty (do) is still nothing at all where no value is wanted
+        (bump c)
+        (nothing c)
+        (bump c)
+        (when (!= (. c n) 2)
+          (set! fails (+ fails 1)))
+        fails))))

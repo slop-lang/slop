@@ -829,6 +829,8 @@ string_on_enum_payload|string_on_enum_payload.slop:10:13: error: a string litera
 number_on_record_payload|number_on_record_payload.slop:11:12: error: a numeric literal pattern cannot match the payload of 'at', which is Pt
 boolean_on_string_payload|boolean_on_string_payload.slop:10:14: error: a boolean literal pattern cannot match the payload of 'word', which is String
 string_on_second_payload|string_on_second_payload.slop:10:16: error: a string literal pattern cannot match the payload of 'kv', which is Int
+number_on_ranged_string_alias|number_on_ranged_string_alias.slop:13:10: error: a numeric literal pattern cannot match a value of type ShortName
+number_on_ranged_string_alias_payload|number_on_ranged_string_alias_payload.slop:12:15: error: a numeric literal pattern cannot match the payload of 'short', which is Nick
 MP_CASES
 
 # An arm after a catch-all (_ or else) closed the if-chain twice: `} else if`
@@ -914,6 +916,24 @@ echo ""
 # never replaced and anything passed through a generic call type-checked (#180).
 run_negative_check_test "$REPO_ROOT/tests/generic-negative/first_or.slop" "generic-return-specialised" \
     "first_or.slop:21:9: error: argument 1 to 'string-len': expected String, got Int"
+
+# A @generic body is emitted once, with T unresolved. Where the transpiler
+# needs the C type of a value whose type names T it says so; it used to write
+# the type as __typevar_error__ and leave cc to reject the generated C (#182).
+run_negative_build_test "$REPO_ROOT/tests/generic-negative/list_get.slop" "generic-list-get" \
+    "list_get.slop:11:22: error: list-get on a (List T) inside a @generic function is not supported yet"
+run_negative_build_test "$REPO_ROOT/tests/generic-negative/some_list.slop" "generic-some-list" \
+    "some_list.slop:10:20: error: some of a (List T) inside a @generic function is not supported yet"
+
+# An empty (do) is the unit value in a Unit slot only (tests/test_ok_empty_do.slop).
+# The checker does not hold an ok or error payload to the Result's type, so in
+# any other slot the transpiler reports it; cc used to, from the void (#301).
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/ok_do_int.slop" "unit-payload-ok-int" \
+    "ok_do_int.slop:12:9: error: (ok (do)): an empty (do) is the unit value, but this Result's ok type is Int"
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/error_do_enum.slop" "unit-payload-error-enum" \
+    "error_do_enum.slop:12:14: error: (error (do)): an empty (do) is the unit value, but this Result's error type is E"
+run_negative_build_test "$REPO_ROOT/tests/unit-payload-negative/ok_do_alias.slop" "unit-payload-ok-alias" \
+    "ok_do_alias.slop:12:11: error: (ok (do)): an empty (do) is the unit value, but this Result's ok type is String"
 
 # Arithmetic operands (#264). They were inferred and thrown away, and the
 # result was always Int, so (+ n "x") reached cc. A build drops checker
@@ -1065,6 +1085,8 @@ map_put|SLOP range check failed: 101 is not in (Int 0 .. 100) at map_put.slop:14
 cast|SLOP range check failed: -1 is not in Pct (Int 0 .. 100) at cast.slop:12:24
 early_return|SLOP range check failed: 500 is not in Pct (Int 0 .. 100) at early_return.slop:12:29
 lower_only|SLOP range check failed: 0 is not in (Int 1 ..) at lower_only.slop:15:15
+min_nary|SLOP range check failed: 3 is not in Band (Int 10 .. 20) at min_nary.slop:11:5
+max_nary|SLOP range check failed: 31 is not in Band (Int 10 .. 20) at max_nary.slop:10:5
 RR_CASES
 run_range_unchecked_test "$RGR/wrap.slop" "range-unchecked-wrap"
 # A multi-module build drops checker diagnostics (#93), so the transpiler
@@ -1149,6 +1171,20 @@ ref_param|ref_param.slop:8:15: error: unknown parameter mode 'ref' - write (name
 set_expr|set_expr.slop:11:24: error: cannot assign to parameter 'n' - it is read-only; declare it (mut n T) to modify a local copy, or pass a (Ptr T) to change the caller's value
 PM_CASES
 run_check_clean_test "$REPO_ROOT/tests/test_param_modes.slop" "param-modes"
+# A lambda's parameters follow the same rules (#189); the transpiler used to
+# read them as (name Type) whatever their length, so a mode reached cc as a
+# parameter's name. These are multi-module builds: the checker's diagnostics
+# are dropped there (#93), which leaves the transpiler's as the only report.
+LPMN="$REPO_ROOT/tests/lambda-param-modes-negative"
+run_negative_build_test "$LPMN/out_param.slop" "lambda-param-mode-out" \
+    "out_param.slop:10:24: error: 'out' parameter 'r' is not supported - use a (Ptr T) parameter and pass (addr x)" \
+    -I "$LPMN"
+run_negative_build_test "$LPMN/unknown_mode.slop" "lambda-param-mode-unknown" \
+    "unknown_mode.slop:10:24: error: unknown parameter mode 'ref' - write (name Type) or (mut name Type)" \
+    -I "$LPMN"
+run_negative_build_test "$LPMN/mut_list.slop" "lambda-param-mode-mut-list" \
+    "mut_list.slop:11:26: error: 'mut' is not allowed on parameter 'xs' - a copy of a List, Map or Set shares the caller's storage; use (Ptr (List T)) to change the caller's list" \
+    -I "$LPMN"
 # A Map or Set alias is the type it names: an inferred (Map String Int) passes
 # where Ids is expected (#197). The build ignores that checker error, so only
 # the check catches it.
@@ -1276,6 +1312,11 @@ union_type_ctor|union_type_ctor.slop:8:22: error: 'Node' is a union; construct i
 union_not_variant|union_not_variant.slop:9:18: error: 'circle' is not a variant of 'Node'
 MFM_CASES
 
+# min and max fold over every operand (#349); with fewer than two there is
+# nothing to fold. The checker passes it, so the transpiler reports it.
+run_negative_build_test "$MFN/min_one_operand.slop" "malformed-build-min_one_operand" \
+    "min_one_operand.slop:7:6: error: min: need at least 2 arguments"
+
 # A binding or definition named like a literal (true, false, nil, none, unit)
 # was accepted, and every read of it compiled to the literal (#354). Each is
 # reported at the name by check and by build.
@@ -1333,13 +1374,15 @@ union_new_option|union_new_option.slop:7:16: error: union-new does not build an 
 CRN_CASES
 
 # The same set! in a multi-module build, where the checker's diagnostics are
-# dropped (#93), so the transpiler reports it: as a statement and in a match arm.
+# dropped (#93), so the transpiler reports it: as a statement, in a match arm,
+# and where an expression is expected, which builds the statement's assignment (#187).
 CRM="$REPO_ROOT/tests/checker-reject-negative-mm"
 while IFS='|' read -r crm_name crm_expected <&3; do
     run_negative_build_test "$CRM/$crm_name.slop" "checker-reject-mm-$crm_name" "$crm_expected" -I "$CRM"
 done 3<<'CRM_CASES'
 set_field_not_name|set_field_not_name.slop:9:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
 set_field_not_name_arm|set_field_not_name_arm.slop:11:27: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+set_field_not_name_expr|set_field_not_name_expr.slop:9:26: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
 CRM_CASES
 
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.

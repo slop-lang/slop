@@ -401,7 +401,7 @@ slop_string std_strlib_substring(slop_arena* arena, slop_string s, int64_t start
     SLOP_PRE(((start <= s.len)), "(<= start (. s len))");
     {
         __auto_type slen = ((int64_t)(s.len));
-        __auto_type actual_len = ((((int64_t)(len))) < (((int64_t)((slen - ((int64_t)(start)))))) ? (((int64_t)(len))) : (((int64_t)((slen - ((int64_t)(start)))))));
+        __auto_type actual_len = ({ __auto_type _mm_1 = (((int64_t)(len))); __auto_type _mm_2 = (((int64_t)((slen - ((int64_t)(start)))))); (_mm_1 < _mm_2 ? _mm_1 : _mm_2); });
         if (actual_len == 0) {
             {
                 __auto_type buf = ((uint8_t*)(({ __auto_type _alloc = (uint8_t*)slop_arena_alloc(arena, 1); if (_alloc == NULL) { fprintf(stderr, "SLOP: arena alloc failed at %s:%d\n", __FILE__, __LINE__); abort(); } _alloc; })));
@@ -634,11 +634,11 @@ slop_string std_strlib_join(slop_arena* arena, slop_list_string strings, slop_st
             return (slop_string){.len = ((uint64_t)(0)), .data = ((uint8_t*)(({ __auto_type _alloc = (uint8_t*)slop_arena_alloc(arena, 1); if (_alloc == NULL) { fprintf(stderr, "SLOP: arena alloc failed at %s:%d\n", __FILE__, __LINE__); abort(); } _alloc; })))};
         } else {
             if (count == 1) {
-                __auto_type _mv_1 = ({ __auto_type _lst = strings; size_t _idx = (size_t)0; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                if (_mv_1.has_value) {
-                    __auto_type first_str = _mv_1.value;
+                __auto_type _mv_3 = ({ __auto_type _lst = strings; size_t _idx = (size_t)0; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                if (_mv_3.has_value) {
+                    __auto_type first_str = _mv_3.value;
                     return first_str;
-                } else if (!_mv_1.has_value) {
+                } else if (!_mv_3.has_value) {
                     return (slop_string){.len = ((uint64_t)(0)), .data = ((uint8_t*)(({ __auto_type _alloc = (uint8_t*)slop_arena_alloc(arena, 1); if (_alloc == NULL) { fprintf(stderr, "SLOP: arena alloc failed at %s:%d\n", __FILE__, __LINE__); abort(); } _alloc; })))};
                 }
                 SLOP_UNREACHABLE();
@@ -648,11 +648,11 @@ slop_string std_strlib_join(slop_arena* arena, slop_list_string strings, slop_st
                     int64_t i = 0;
                     __auto_type sep_len = ((int64_t)(separator.len));
                     while (i < count) {
-                        __auto_type _mv_2 = ({ __auto_type _lst = strings; size_t _idx = (size_t)i; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                        if (_mv_2.has_value) {
-                            __auto_type str = _mv_2.value;
+                        __auto_type _mv_4 = ({ __auto_type _lst = strings; size_t _idx = (size_t)i; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                        if (_mv_4.has_value) {
+                            __auto_type str = _mv_4.value;
                             total_len = (total_len + ((int64_t)(str.len)));
-                        } else if (!_mv_2.has_value) {
+                        } else if (!_mv_4.has_value) {
                         }
                         i = (i + 1);
                     }
@@ -662,14 +662,14 @@ slop_string std_strlib_join(slop_arena* arena, slop_list_string strings, slop_st
                         int64_t pos = 0;
                         int64_t j = 0;
                         while (j < count) {
-                            __auto_type _mv_3 = ({ __auto_type _lst = strings; size_t _idx = (size_t)j; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
-                            if (_mv_3.has_value) {
-                                __auto_type str = _mv_3.value;
+                            __auto_type _mv_5 = ({ __auto_type _lst = strings; size_t _idx = (size_t)j; slop_option_string _r = {0}; if (_idx < _lst.len) { _r.has_value = true; _r.value = _lst.data[_idx]; } else { _r.has_value = false; } _r; });
+                            if (_mv_5.has_value) {
+                                __auto_type str = _mv_5.value;
                                 if (str.len > 0) {
                                     memcpy(((void*)((buf + pos))), ((void*)(str.data)), str.len);
                                 }
                                 pos = (pos + ((int64_t)(str.len)));
-                            } else if (!_mv_3.has_value) {
+                            } else if (!_mv_5.has_value) {
                             }
                             if (j < (count - 1)) {
                                 if (sep_len > 0) {
@@ -692,11 +692,11 @@ slop_string std_strlib_string_build(slop_arena* arena, slop_list_string strings)
 }
 
 slop_string std_strlib_replace(slop_arena* arena, slop_string s, slop_string old, slop_string new) {
-    __auto_type _mv_4 = std_strlib_index_of(s, old);
-    if (!_mv_4.has_value) {
+    __auto_type _mv_6 = std_strlib_index_of(s, old);
+    if (!_mv_6.has_value) {
         return s;
-    } else if (_mv_4.has_value) {
-        __auto_type idx = _mv_4.value;
+    } else if (_mv_6.has_value) {
+        __auto_type idx = _mv_6.value;
         {
             __auto_type slen = ((int64_t)(s.len));
             __auto_type old_len = ((int64_t)(old.len));

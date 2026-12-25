@@ -1,0 +1,12 @@
+;; mut on a List parameter of a lambda (#189): the copy would share the
+;; caller's storage, as a named function's would.
+
+(module main
+  (import helper (one))
+
+  (fn main ()
+    (@intent "Must fail")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((f (fn ((mut xs (List Int))) (@spec (((List Int)) -> Int)) (list-len xs))))
+        (+ (one) (f (list-new arena Int)))))))

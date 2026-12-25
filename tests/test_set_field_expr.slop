@@ -1,0 +1,123 @@
+;; The field forms of set! where an expression is expected (#187):
+;; (set! target field value) and (set! target field Type value) inside a do
+;; that is a let initialiser, an if arm, a lambda body. The expression form
+;; of set! knew only (set! target value), so it read the field as the value
+;; and wrote `p = x`. Both positions now build the one assignment.
+
+(module main
+  (type Pt (record (x Int) (y Int)))
+  (type Outer (record (inner Pt) (tag Int)))
+  (type Node (record (v Int) (next (Ptr Node))))
+  (type Box (record (opt (Option Int)) (n (Int 0 .. 10))))
+
+  (fn value-target ()
+    (@intent "A field of a record held by value: p.x = 5")
+    (@spec (() -> Int))
+    (let ((mut p (Pt 1 2))
+          (r (do (set! p x 5) 0)))
+      (+ r (. p x))))
+
+  (fn pointer-target ((p (Ptr Pt)))
+    (@intent "A field of a record behind a pointer: p->x = 7")
+    (@spec (((Ptr Pt)) -> Int))
+    (let ((r (do (set! p x 7) 0)))
+      (+ r (. p x))))
+
+  (fn deref-target ((p (Ptr Pt)))
+    (@intent "A field of a dereferenced pointer: (*p).y = 8")
+    (@spec (((Ptr Pt)) -> Int))
+    (let ((r (do (set! (deref p) y 8) 0)))
+      (+ r (. p y))))
+
+  (fn nested-target ((op (Ptr Outer)))
+    (@intent "A field of a field, by value and through a pointer")
+    (@spec (((Ptr Outer)) -> Int))
+    (let ((mut o (Outer (Pt 1 2) 0))
+          (r (do (set! (. o inner) x 20) (set! (. op inner) y 22) 0)))
+      (+ r (+ (. (. o inner) x) (. (. op inner) y)))))
+
+  (fn chain-target ((n (Ptr Node)))
+    (@intent "A field of what a pointer field points to: n->next->v = 9")
+    (@spec (((Ptr Node)) -> Int))
+    (let ((r (do (set! (. n next) v 9) 0)))
+      (+ r (. (. n next) v))))
+
+  (fn typed-target ((p (Ptr Pt)))
+    (@intent "The form that names the field's type")
+    (@spec (((Ptr Pt)) -> Int))
+    (let ((mut q (Pt 0 0))
+          (r (do (set! p x Int 11) (set! q y Int 12) 0)))
+      (+ r (+ (. p x) (. q y)))))
+
+  (fn typed-option ()
+    (@intent "The typed form is how a field takes none or (some v)")
+    (@spec (() -> Int))
+    (let ((mut b (Box (some 1) 0))
+          (r1 (do (set! b opt (Option Int) none) 0))
+          (was-none (match (. b opt) ((some _) 1) ((none) 0)))
+          (r2 (do (set! b opt (Option Int) (some 4)) 0)))
+      (+ was-none (match (. b opt) ((some v) v) ((none) -100)))))
+
+  (fn range-field ()
+    (@intent "A range-typed field takes a value in its range")
+    (@spec (() -> Int))
+    (let ((mut b (Box none 0))
+          (r (do (set! b n 3) 0)))
+      (+ r (cast Int (. b n)))))
+
+  (fn if-arms ((flag Bool))
+    (@intent "A field set! in each arm of an if that yields a value")
+    (@spec ((Bool) -> Int))
+    (let ((mut p (Pt 0 0))
+          (r (if flag
+               (do (set! p x 1) 10)
+               (do (set! p y 2) 20))))
+      (+ r (+ (. p x) (. p y)))))
+
+  (fn in-lambda ((p (Ptr Pt)))
+    (@intent "A lambda body is all expressions: a captured pointer and a captured mut record")
+    (@spec (((Ptr Pt)) -> Int))
+    (with-arena 1024
+      (let ((mut q (Pt 0 0))
+            (f (fn ((k Int))
+                 (@spec ((Int) -> Int))
+                 (set! p x k)
+                 (set! q y (+ k 1))
+                 (when (> k 0) (set! p y Int (+ k 2)))
+                 (+ (. p x) (. q y)))))
+        ;; The call first: C does not order the operands of +
+        (let ((got (f 30)))
+          (+ got (+ (. q y) (. p y)))))))
+
+  (fn check ((name String) (ok Bool))
+    (@intent "Report one case; 1 when it failed")
+    (@spec ((String Bool) -> Int))
+    (if ok
+      0
+      (do (println name) 1)))
+
+  (fn main ()
+    (@intent "Exit with the number of field assignments that went to the wrong place")
+    (@spec (() -> Int))
+    (with-arena 65536
+      (let ((mut pt (Pt 1 2))
+            (mut outer (Outer (Pt 3 4) 0))
+            (c (cast (Ptr Node) (arena-alloc arena (sizeof Node))))
+            (b (cast (Ptr Node) (arena-alloc arena (sizeof Node)))))
+        (set! c v 3)
+        (set! c next nil)
+        (set! b v 2)
+        (set! b next c)
+        (+ (check "a value target" (== (value-target) 5))
+        (+ (check "a pointer target" (and (== (pointer-target (addr pt)) 7) (== (. pt x) 7)))
+        (+ (check "a deref target" (and (== (deref-target (addr pt)) 8) (== (. pt y) 8)))
+        (+ (check "a nested target" (and (== (nested-target (addr outer)) 42)
+                                         (== (. (. outer inner) y) 22)))
+        (+ (check "a target through a pointer field" (and (== (chain-target b) 9) (== (. c v) 9)))
+        (+ (check "the typed form" (and (== (typed-target (addr pt)) 23) (== (. pt x) 11)))
+        (+ (check "the typed form with an Option" (== (typed-option) 4))
+        (+ (check "a range-typed field" (== (range-field) 3))
+        (+ (check "an if arm: then" (== (if-arms true) 11))
+        (+ (check "an if arm: else" (== (if-arms false) 22))
+           (check "a lambda body" (and (== (in-lambda (addr pt)) 124)
+                                       (== (. pt x) 30) (== (. pt y) 32)))))))))))))))))

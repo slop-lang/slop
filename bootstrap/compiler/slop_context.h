@@ -485,6 +485,7 @@ struct context_TranspileContext {
     slop_list_context_FuncCNameAlias c_name_aliases;
     int64_t gensym_counter;
     uint8_t capture_to_retval;
+    uint8_t const_value;
     uint8_t post_exit;
     uint8_t post_exit_used;
     slop_list_string open_arenas;
@@ -675,6 +676,7 @@ void context_ctx_register_union_variant(context_TranspileContext* ctx, slop_stri
 slop_list_context_UnionVariantEntry context_ctx_get_union_variants(context_TranspileContext* ctx, slop_string union_name);
 void context_ctx_register_result_type(context_TranspileContext* ctx, slop_string ok_type, slop_string err_type, slop_string c_name);
 uint8_t context_ctx_has_result_type(context_TranspileContext* ctx, slop_string c_name);
+slop_string context_ctx_result_slot_c_type(context_TranspileContext* ctx, slop_string c_name, uint8_t is_ok);
 slop_list_context_ResultType context_ctx_get_result_types(context_TranspileContext* ctx);
 void context_ctx_set_current_result_type(context_TranspileContext* ctx, slop_string result_type);
 slop_option_string context_ctx_get_current_result_type(context_TranspileContext* ctx);
@@ -692,6 +694,8 @@ slop_string context_ctx_range_where(context_TranspileContext* ctx, slop_string s
 slop_string context_ctx_range_wrap(context_TranspileContext* ctx, slop_string code, slop_string c_type, slop_string slop_type, slop_string context, types_SExpr* value_expr);
 void context_ctx_set_capture_retval(context_TranspileContext* ctx, uint8_t enabled);
 uint8_t context_ctx_is_capture_retval(context_TranspileContext* ctx);
+void context_ctx_set_const_value(context_TranspileContext* ctx, uint8_t enabled);
+uint8_t context_ctx_in_const_value(context_TranspileContext* ctx);
 void context_ctx_set_post_exit(context_TranspileContext* ctx, uint8_t enabled);
 uint8_t context_ctx_is_post_exit(context_TranspileContext* ctx);
 void context_ctx_restore_post_exit(context_TranspileContext* ctx, uint8_t enabled, uint8_t used);

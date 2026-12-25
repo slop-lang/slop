@@ -7,7 +7,7 @@
 (module expr
   (export
     ;; Main entry point
-    transpile-expr transpile-expr-for transpile-expr-narrowed field-slop-type
+    transpile-expr transpile-expr-for transpile-expr-narrowed
     is-simple-primitive-c-type check-if-operands escape-c-string
     ;; Helpers
     transpile-literal transpile-symbol
@@ -34,15 +34,17 @@
     ;; Pointer detection
     is-pointer-expr
     ;; set! helpers
-    set-is-self-assign check-set-target-c)
+    set-is-self-assign check-set-target-c set-field-c get-some-value is-none-form
+    ;; Parameter modes, shared with defn
+    is-param-mode param-mode-word check-param-mode)
 
   (import types (SExpr SExprList SExprSymbol SExprString SExprNumber
                  ResolvedType ResolvedTypeKind resolved-type-is-pointer resolved-type-to-slop-string
-                 BindingOrigin MutationKind mutation-error-message
+                 BindingOrigin MutationKind mutation-error-message param-mode-error-message
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message))
   (import context (TranspileContext ctx-unique-arena-local ctx-register-value-key-type ctx-take-open-arenas ctx-restore-open-arenas ctx-push-open-arena ctx-pop-open-arena ctx-enter-loop ctx-exit-loop ctx-enter-switch ctx-exit-switch ctx-loop-exit ctx-exit-code ctx-set-capture-retval ctx-is-capture-retval ctx-is-post-exit ctx-post-exit-used ctx-set-post-exit ctx-restore-post-exit ctx-set-pos ctx-type-name-exists ctx-lookup-var ctx-lookup-func ctx-lookup-type ctx-lookup-enum-variant ctx-resolve-callable-variant ctx-resolve-enum-variant-for ctx-resolve-enum-variant-expecting ctx-enum-variant-known
-                   ctx-get-current-result-type ctx-set-current-result-type ctx-clear-current-result-type ctx-get-current-return-type ctx-prefixing-enabled ctx-prefix-type ctx-get-module ctx-module-c-prefix ctx-get-module-packages ctx-type-id
+                   ctx-get-current-result-type ctx-result-slot-c-type ctx-set-current-result-type ctx-clear-current-result-type ctx-get-current-return-type ctx-prefixing-enabled ctx-prefix-type ctx-get-module ctx-module-c-prefix ctx-get-module-packages ctx-type-id
                    ctx-str ctx-str3 ctx-str4 ctx-str5 VarEntry FuncEntry FuncParamType TypeEntry
                    to-c-type-prefixed ctx-push-scope ctx-pop-scope ctx-bind-var
                    ctx-lookup-field-type-by-index ctx-lookup-field-type ctx-lookup-field-slop-type ctx-lookup-field-type-for-slop ctx-lookup-field-slop-type-for-slop ctx-register-option-type
@@ -54,7 +56,7 @@
                    ctx-visible-arena-vars
                    ctx-add-error ctx-add-error-at ctx-strict-unknown-symbols
                    ctx-sexpr-line ctx-sexpr-col ctx-list-first-line ctx-list-first-col
-                   ctx-gensym ctx-add-deferred-lambda ctx-emit ctx-indent ctx-dedent ctx-get-output
+                   ctx-gensym ctx-in-const-value ctx-add-deferred-lambda ctx-emit ctx-indent ctx-dedent ctx-get-output
                    LastLambdaInfo ctx-set-last-lambda-info ctx-get-last-lambda-info ctx-clear-last-lambda-info
                    ctx-set-closure-arena ctx-take-closure-arena
                    ctx-add-warning ctx-add-warning-at ctx-warn-fallback ctx-has-trampoline ctx-add-trampoline ctx-skip-trampoline-generation
@@ -1181,6 +1183,81 @@
           ;; Fall back to just the variant name
           (to-c-name arena variant-name)))))
 
+  (fn is-empty-do ((expr (Ptr SExpr)))
+    (@intent "Whether an expression is the empty sequence (do)")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (and (== (list-len (. lst items)) 1)
+             (match (list-get (. lst items) 0)
+               ((some head)
+                 (match (deref head)
+                   ((sym sym) (string-eq (. sym name) "do"))
+                   (else false)))
+               ((none) false))))
+      (else false)))
+
+  (fn result-slot-name ((ctx (Ptr TranspileContext)) (is-ok Bool) (slot-c String))
+    (@intent "Name a Result slot for a diagnostic: the SLOP type the function declares for it, else its C type")
+    (@spec (((Ptr TranspileContext) Bool String) -> String))
+    (@pre {ctx != nil})
+    ;; The Result being built is usually the function's return type, whose
+    ;; SLOP text is at hand. It is not always -- a map-put of an (ok ...) builds
+    ;; the map's value type -- so the declared type is used only when it lowers
+    ;; to the slot that was found.
+    (let ((arena (. (deref ctx) arena))
+          (declared (resolve-type-alias ctx (ctx-get-current-return-slop-type ctx))))
+      (if (not (starts-with declared "(Result "))
+        slot-c
+        (let ((parsed (parse-type-string arena declared)))
+          (if (== parsed nil)
+            slot-c
+            (match (deref parsed)
+              ((lst lst)
+                (match (list-get (. lst items) (if is-ok 1 2))
+                  ((some slot-type)
+                    (if (string-eq (to-c-type-prefixed ctx slot-type) slot-c)
+                      (sexpr-to-type-string arena slot-type)
+                      slot-c))
+                  ((none) slot-c)))
+              (else slot-c)))))))
+
+  (fn transpile-result-payload ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)) (is-ok Bool))
+    (@intent "Transpile the value an ok or error wraps; an empty (do) is the unit value where the slot is Unit")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr) Bool) -> String))
+    (@pre {ctx != nil})
+    (@pre {val-expr != nil})
+    ;; (do) lowers to a void statement expression. That is right wherever its
+    ;; value is discarded, but a payload is stored: (ok (do)) initialised the
+    ;; uint8_t a Unit is held as from a void, and cc rejected it. An empty
+    ;; (do) is the same value as `unit`, so in a Unit slot it is lowered as
+    ;; `unit` is (#301).
+    ;;
+    ;; Only there. The checker does not hold a payload to the Result's type, so
+    ;; in an Int slot that void initialiser was all that stopped (ok (do)) from
+    ;; building: it is an error here instead. Where the Result being built is
+    ;; not one the transpiler has registered, the (do) is left as it was.
+    (if (not (is-empty-do val-expr))
+      (transpile-expr ctx val-expr)
+      (let ((arena (. (deref ctx) arena))
+            (slot-c (match (ctx-get-current-result-type ctx)
+                      ((some result-type) (ctx-result-slot-c-type ctx result-type is-ok))
+                      ((none) ""))))
+        (cond
+          ((string-eq slot-c "") (transpile-expr ctx val-expr))
+          ((string-eq slot-c "void") (transpile-symbol ctx "unit"))
+          (else
+            (do
+              (ctx-add-error-at ctx
+                (string-build arena
+                  (list String (if is-ok "(ok (do))" "(error (do))")
+                        ": an empty (do) is the unit value, but this Result's "
+                        (if is-ok "ok" "error") " type is "
+                        (result-slot-name ctx is-ok slot-c)))
+                (ctx-sexpr-line val-expr) (ctx-sexpr-col val-expr))
+              "0"))))))
+
   (fn transpile-ok ((ctx (Ptr TranspileContext)) (value-c String))
     (@intent "Transpile ok result construction")
     (@spec (((Ptr TranspileContext) String) -> String))
@@ -1207,6 +1284,35 @@
         ;; No result type set - use generic
         (ctx-str3 ctx "(slop_result){ .is_ok = false, .data.err = " value-c " }"))))
 
+  (fn checker-c-type ((ctx (Ptr TranspileContext)) (rt (Ptr ResolvedType)))
+    (@intent "The C type of a checker type, or none when it names an unresolved type variable")
+    (@spec (((Ptr TranspileContext) (Ptr ResolvedType)) -> (Option String)))
+    (@pre {ctx != nil})
+    (@pre {rt != nil})
+    ;; A @generic function's body is emitted once, with its type variables
+    ;; unresolved, and resolved-type-to-c writes one as __typevar_error__.
+    ;; That is a marker, not a C type: slop_option___typevar_error__ reached
+    ;; the generated C and cc was the one to reject it (#182). Every checker
+    ;; type the transpiler turns into C goes through here, so each caller has
+    ;; to say what it does without one.
+    (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
+      (if (contains c-type "__typevar_error__")
+        none
+        (some c-type))))
+
+  (fn type-variable-unsupported ((ctx (Ptr TranspileContext)) (construct String)
+                                 (rt (Ptr ResolvedType)) (at (Ptr SExpr)))
+    (@intent "Report a construct that needs the C type of a value whose type names a type variable")
+    (@spec (((Ptr TranspileContext) String (Ptr ResolvedType) (Ptr SExpr)) -> Unit))
+    (@pre {ctx != nil})
+    (@pre {rt != nil})
+    (@pre {at != nil})
+    ;; e.g. "list-get on a (List T) inside a @generic function is not supported yet"
+    (ctx-add-error-at ctx
+      (ctx-str4 ctx construct " a " (resolved-type-to-slop-string (. (deref ctx) arena) rt)
+        " inside a @generic function is not supported yet")
+      (ctx-sexpr-line at) (ctx-sexpr-col at)))
+
   (fn infer-option-type ((ctx (Ptr TranspileContext)) (val-expr (Ptr SExpr)))
     (@intent "Infer the slop_option_* type for a value expression")
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
@@ -1226,8 +1332,12 @@
         (match (get-node-resolved-type val-expr)
           ((some rt)
             ;; Use resolved type to build Option type
-            (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
-              (c-type-to-option-type-name ctx c-type)))
+            (match (checker-c-type ctx rt)
+              ((some c-type) (c-type-to-option-type-name ctx c-type))
+              ((none)
+                (do
+                  (type-variable-unsupported ctx "some of" rt val-expr)
+                  "__type_error__"))))
           ((none)
             ;; Fall back to variable lookup
             (let ((name (. sym name)))
@@ -1495,9 +1605,9 @@
           "int64_t"  ;; fallback
           (substring arena chan-type (cast (Int 0 ..) prefix-len) (cast (Int 0 ..) len))))))
 
-  (fn infer-list-element-option-type ((ctx (Ptr TranspileContext)) (list-expr (Ptr SExpr)))
-    (@intent "Infer the slop_option_* type for a list element (for list-get)")
-    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+  (fn infer-list-element-option-type ((ctx (Ptr TranspileContext)) (op String) (list-expr (Ptr SExpr)))
+    (@intent "Infer the slop_option_* type for a list element, for op (list-get or list-pop)")
+    (@spec (((Ptr TranspileContext) String (Ptr SExpr)) -> String))
     (@pre {ctx != nil})
     (@pre {list-expr != nil})
     ;; Return empty string to indicate "use anonymous struct fallback"
@@ -1507,8 +1617,14 @@
         ((some rt)
           (match (. (deref rt) inner-type)
             ((some elem-type)
-              (let ((elem-c (resolved-type-to-c arena elem-type (ctx-get-module-packages ctx))))
-                (string-concat arena "slop_option_" (ctx-type-id ctx elem-c))))
+              (match (checker-c-type ctx elem-type)
+                ((some elem-c) (string-concat arena "slop_option_" (ctx-type-id ctx elem-c)))
+                ;; An element type that names a type variable has no Option
+                ;; type to name (#182)
+                ((none)
+                  (do
+                    (type-variable-unsupported ctx (ctx-str ctx op " on") rt list-expr)
+                    ""))))
             ((none) (infer-list-element-option-type-fallback ctx list-expr))))
         ((none)
           (do (ctx-warn-fallback ctx list-expr "infer-list-element-option-type")
@@ -2444,8 +2560,8 @@
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> Bool))
     (@pre {ctx != nil})
     (or (is-pointer-expr ctx expr)
-        ;; The checker's type for the node: a Ptr-typed field of a value, or
-        ;; a Map/Set handle, which is-pointer-expr does not see
+        ;; The checker's type for the node: a pointer is-pointer-expr does not
+        ;; see (an element, a closure's result), or a Map/Set handle
         (match (get-node-resolved-type expr)
           ((some t)
             (or (resolved-type-is-pointer t)
@@ -2609,6 +2725,12 @@
                         ((and (string-eq op "cast") (>= (list-len items) 2))
                           (match (list-get items 1)
                             ((some type-expr) (is-pointer-type-expr type-expr))
+                            ((none) false)))
+                        ;; A field declared (Ptr T): (. (. p next) v) is
+                        ;; p->next->v, not p->next.v (#188)
+                        ((and (string-eq op ".") (>= (list-len items) 3))
+                          (match (get-node-resolved-type expr)
+                            ((some t) (resolved-type-is-pointer t))
                             ((none) false)))
                         ;; A call returning (Ptr T). Without this the head of
                         ;; (. (make-outer arena 7) inner) was not a pointer
@@ -3238,7 +3360,7 @@
                     ((and (string-eq op "ok") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-expr ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr true)))
                             (transpile-ok ctx val-c)))
                         ((none)
                           (do
@@ -3248,7 +3370,7 @@
                     ((and (string-eq op "error") (>= len 2))
                       (match (list-get items 1)
                         ((some val-expr)
-                          (let ((val-c (transpile-expr ctx val-expr)))
+                          (let ((val-c (transpile-result-payload ctx val-expr false)))
                             (transpile-error ctx val-c)))
                         ((none)
                           (do
@@ -3326,7 +3448,7 @@
                               (let ((list-c (transpile-expr ctx list-expr))
                                     (idx-c (transpile-expr ctx idx-expr))
                                     ;; Try to get the proper named option type for this list's elements
-                                    (option-type (infer-list-element-option-type ctx list-expr)))
+                                    (option-type (infer-list-element-option-type ctx op list-expr)))
                                 ;; If we have a named option type, use it; otherwise use anonymous struct
                                 (if (> (string-len option-type) 0)
                                   ;; Named option type available
@@ -3353,7 +3475,7 @@
                           (let ((mutation-ok (check-c-mutation ctx list-expr (c-mutation-path ctx list-expr) 'mut-pop))
                                 (list-c (transpile-expr ctx list-expr))
                                 ;; Try to get the proper named option type for this list's elements
-                                (option-type (infer-list-element-option-type ctx list-expr)))
+                                (option-type (infer-list-element-option-type ctx op list-expr)))
                             ;; If we have a named option type, use it; otherwise use anonymous struct
                             (if (> (string-len option-type) 0)
                               ;; Named option type available
@@ -3530,6 +3652,119 @@
               (ctx-add-error-at ctx "empty list" (ctx-list-first-line items) (ctx-list-first-col items))
               "0"))))))
 
+  (fn min-max-operand-plain ((expr (Ptr SExpr)))
+    (@intent "Whether a min/max operand can be named twice in the C: a number, a name, or a field of one")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    ;; Reading one of these again runs nothing and gives the same value
+    (match (deref expr)
+      ((num n) true)
+      ((sym s) true)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (== (list-len items) 3)
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym s)
+                    (if (string-eq (. s name) ".")
+                      (match (list-get items 1)
+                        ((some target) (min-max-operand-plain target))
+                        ((none) false))
+                      false))
+                  (else false)))
+              ((none) false))
+            false)))
+      (else false)))
+
+  (fn min-max-operand-constant ((expr (Ptr SExpr)))
+    (@intent "Whether a min/max operand is a number literal or nil, which is never bound to a temporary")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    ;; Naming one twice runs nothing, and it has no place in the order of
+    ;; evaluation. Bound, it would no longer be a constant to C: a temporary
+    ;; holding NULL is a void*, not a null pointer constant, so (max (f) nil)
+    ;; became a void* and could not be dereferenced.
+    (match (deref expr)
+      ((num n) true)
+      ((sym s) (string-eq (. s name) "nil"))
+      (else false)))
+
+  (fn transpile-min-max ((ctx (Ptr TranspileContext)) (fn-name String) (items (List (Ptr SExpr))))
+    (@intent "Lower (min a b ...) / (max a b ...) over every operand, each evaluated once")
+    (@spec (((Ptr TranspileContext) String (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; A left fold of the two-operand form: (min a b c) is (min (min a b) c).
+    ;; Each step is the C ternary x < y ? x : y, so the value and the C type
+    ;; (the usual arithmetic conversions of the pair) are the ones nesting the
+    ;; two-operand form gives. Only the first two operands used to be read,
+    ;; and the rest were dropped (#349).
+    ;;
+    ;; The bare ternary names the chosen operand twice, and so ran it twice.
+    ;; When any operand is more than a number, a name or a field of one, every
+    ;; operand but a number literal or nil is bound to a temporary first: each
+    ;; is evaluated once, in the order written. The result of each step but
+    ;; the last is bound too.
+    ;;   ({ __auto_type _mm_0 = (f()); __auto_type _mm_1 = (b);
+    ;;      __auto_type _mm_2 = _mm_0 < _mm_1 ? _mm_0 : _mm_1;
+    ;;      __auto_type _mm_3 = (c); (_mm_2 < _mm_3 ? _mm_2 : _mm_3); })
+    ;; __auto_type gives a temporary its operand's own type, and no temporary
+    ;; is assigned to, so each ternary sees the types the bare one did.
+    ;;
+    ;; Operands that are all plain are named where they are used, so two of
+    ;; them give the C they always did: ((a) < (b) ? (a) : (b))
+    ;;
+    ;; A const's value lands in a #define or a file-scope initialiser, where C
+    ;; allows no statement expression. Nothing is bound there: the ternaries
+    ;; nest as plain expressions.
+    (let ((arena (. (deref ctx) arena))
+          (len (cast Int (list-len items)))
+          (cmp (if (string-eq fn-name "min") " < " " > "))
+          (in-const (ctx-in-const-value ctx))
+          (mut all-plain true)
+          (mut decls "")
+          (mut acc ""))
+      (if (< len 3)
+        (do
+          (ctx-add-error-at ctx (ctx-str ctx fn-name ": need at least 2 arguments")
+                            (ctx-list-first-line items) (ctx-list-first-col items))
+          "0")
+        (do
+          (for (i 1 len)
+            (match (list-get items i)
+              ((some operand)
+                (when (not (min-max-operand-plain operand))
+                  (set! all-plain false)))
+              ((none) (do))))
+          (for (i 1 len)
+            (match (list-get items i)
+              ((some operand)
+                (let ((operand-c (transpile-expr ctx operand))
+                      (bind (and (not in-const) (not all-plain)
+                                 (not (min-max-operand-constant operand))))
+                      (ref (if bind
+                             (ctx-gensym ctx "_mm")
+                             (string-build arena (list String "(" operand-c ")")))))
+                  (when bind
+                    (set! decls (string-build arena
+                                  (list String decls "__auto_type " ref " = (" operand-c "); "))))
+                  (cond
+                    ((== i 1) (set! acc ref))
+                    ;; The last step is the value; in a const every step nests
+                    ((or in-const (== i (- len 1)))
+                      (set! acc (string-build arena
+                                  (list String "(" acc cmp ref " ? " acc " : " ref ")"))))
+                    (else
+                      (let ((folded (ctx-gensym ctx "_mm")))
+                        (set! decls (string-build arena
+                                      (list String decls "__auto_type " folded " = "
+                                            acc cmp ref " ? " acc " : " ref "; ")))
+                        (set! acc folded))))))
+              ((none) (do))))
+          (if (string-eq decls "")
+            acc
+            (string-build arena (list String "({ " decls acc "; })")))))))
+
   (fn transpile-fn-call ((ctx (Ptr TranspileContext)) (fn-name String) (items (List (Ptr SExpr))))
     (@intent "Transpile a function call with arguments")
     (@spec (((Ptr TranspileContext) String (List (Ptr SExpr))) -> String))
@@ -3563,64 +3798,9 @@
         ;; string-new: (string-new arena "literal") - string literal arg must be raw C string
         ((string-eq fn-name "string-new")
           (transpile-raw-string-fn-call ctx fn-name items))
-        ;; min: (min a b) -> ((a) < (b) ? (a) : (b))
-        ((string-eq fn-name "min")
-          (if (< len 3)
-            (do
-              (ctx-add-error-at ctx "min: need 2 arguments" (ctx-list-first-line items) (ctx-list-first-col items))
-              "0")
-            (match (list-get items 1)
-              ((some a-expr)
-                (match (list-get items 2)
-                  ((some b-expr)
-                    (let ((a-c (transpile-expr ctx a-expr))
-                          (b-c (transpile-expr ctx b-expr))
-                          (s1 (string-concat arena "((" a-c))
-                          (s2 (string-concat arena s1 ") < ("))
-                          (s3 (string-concat arena s2 b-c))
-                          (s4 (string-concat arena s3 ") ? ("))
-                          (s5 (string-concat arena s4 a-c))
-                          (s6 (string-concat arena s5 ") : ("))
-                          (s7 (string-concat arena s6 b-c))
-                          (s8 (string-concat arena s7 "))")))
-                      s8))
-                  ((none)
-                    (do
-                      (ctx-add-error-at ctx "min: missing second argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                      "0"))))
-              ((none)
-                (do
-                  (ctx-add-error-at ctx "min: missing first argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                  "0")))))
-        ;; max: (max a b) -> ((a) > (b) ? (a) : (b))
-        ((string-eq fn-name "max")
-          (if (< len 3)
-            (do
-              (ctx-add-error-at ctx "max: need 2 arguments" (ctx-list-first-line items) (ctx-list-first-col items))
-              "0")
-            (match (list-get items 1)
-              ((some a-expr)
-                (match (list-get items 2)
-                  ((some b-expr)
-                    (let ((a-c (transpile-expr ctx a-expr))
-                          (b-c (transpile-expr ctx b-expr))
-                          (s1 (string-concat arena "((" a-c))
-                          (s2 (string-concat arena s1 ") > ("))
-                          (s3 (string-concat arena s2 b-c))
-                          (s4 (string-concat arena s3 ") ? ("))
-                          (s5 (string-concat arena s4 a-c))
-                          (s6 (string-concat arena s5 ") : ("))
-                          (s7 (string-concat arena s6 b-c))
-                          (s8 (string-concat arena s7 "))")))
-                      s8))
-                  ((none)
-                    (do
-                      (ctx-add-error-at ctx "max: missing second argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                      "0"))))
-              ((none)
-                (do
-                  (ctx-add-error-at ctx "max: missing first argument" (ctx-list-first-line items) (ctx-list-first-col items))
-                  "0")))))
+        ;; min / max: (min a b ...) -> every operand, each evaluated once
+        ((or (string-eq fn-name "min") (string-eq fn-name "max"))
+          (transpile-min-max ctx fn-name items))
         ;; spawn: special handling for closures
         ;; (spawn arena closure) -> inline thread creation with env
         ((string-eq fn-name "spawn")
@@ -4957,8 +5137,9 @@
     ;; But skip if the resolved type contains unresolved type variables
     (let ((checker-type (match (get-node-resolved-type expr)
                           ((some rt)
-                            (let ((c-type (resolved-type-to-c (. (deref ctx) arena) rt (ctx-get-module-packages ctx))))
-                              (if (contains c-type "__typevar_error__") "" c-type)))
+                            (match (checker-c-type ctx rt)
+                              ((some c-type) c-type)
+                              ((none) "")))
                           ((none) ""))))
     (if (> (string-len checker-type) 0) checker-type
     (do (ctx-warn-fallback ctx expr "infer-expr-c-type")
@@ -5815,14 +5996,16 @@
                                         (match (list-get items type-idx)
                                           ((some type-expr) (to-c-type-prefixed ctx type-expr))
                                           ((none) "int64_t"))
-                                        ;; No explicit type - infer from init expr
+                                        ;; No explicit type - infer from init expr.
+                                        ;; infer-expr-c-type takes the checker's type
+                                        ;; when there is one, except one that names a
+                                        ;; type variable: read here directly, that was
+                                        ;; stored as __typevar_error__ and came out in
+                                        ;; the C of whatever used the binding (#182).
+                                        ;; Not "int64_t" either: a mut primitive is
+                                        ;; declared with this type (transpile-binding-expr)
                                         (match (list-get items init-idx)
-                                          ((some init-expr)
-                                            (match (get-node-resolved-type init-expr)
-                                              ((some rt) (resolved-type-to-c arena rt (ctx-get-module-packages ctx)))
-                                              ;; Not "int64_t": a mut primitive is declared
-                                              ;; with this type (transpile-binding-expr)
-                                              ((none) (infer-expr-c-type ctx init-expr))))
+                                          ((some init-expr) (infer-expr-c-type ctx init-expr))
                                           ((none) "int64_t")))))
                           ;; Register in context so nested lambdas can find it
                           ;; With its mutability: a closure captures a mut local by reference
@@ -6044,12 +6227,215 @@
         ((none) false))
       false))
 
+  ;; ============================================================
+  ;; set! of a field
+  ;;
+  ;; (set! target field value) and (set! target field Type value) as one C
+  ;; assignment statement, which the statement form emits and the expression
+  ;; form wraps. The expression form had no field case and read the field as
+  ;; the value: p = x (#187).
+  ;; ============================================================
+
+  (fn get-some-value ((expr (Ptr SExpr)))
+    (@intent "If expr is (some value), return the value expression")
+    (@spec (((Ptr SExpr)) -> (Option (Ptr SExpr))))
+    (@pre {expr != nil})
+    (let ((mut result (Option (Ptr SExpr)) none))
+      (match (deref expr)
+        ((lst lst)
+          (let ((items (. lst items)))
+            (when (>= (list-len items) 2)
+              (match (list-get items 0)
+                ((some head-expr)
+                  (match (deref head-expr)
+                    ((sym sym)
+                      (when (string-eq (. sym name) "some")
+                        (match (list-get items 1)
+                          ((some val)
+                            (set! result (some val)))
+                          ((none) (do)))))
+                    (else (do))))
+                ((none) (do))))))
+        (else (do)))
+      result))
+
+  (fn is-none-form ((expr (Ptr SExpr)))
+    (@intent "Check if expression is none symbol or (none) list")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((sym sym) (string-eq (. sym name) "none"))
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (== (list-len items) 1)
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym sym) (string-eq (. sym name) "none"))
+                  (else false)))
+              ((none) false))
+            false)))
+      (else false)))
+
+  (fn is-deref-expr ((expr (Ptr SExpr)))
+    (@intent "Check if expression is (deref x)")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (if (< (list-len items) 1)
+            false
+            (match (list-get items 0)
+              ((some head)
+                (match (deref head)
+                  ((sym sym) (string-eq (. sym name) "deref"))
+                  (else false)))
+              ((none) false)))))
+      (else false)))
+
+  (fn get-deref-inner ((expr (Ptr SExpr)))
+    (@intent "Get the inner expression from (deref x)")
+    (@spec (((Ptr SExpr)) -> (Ptr SExpr)))
+    (@pre {expr != nil})
+    (match (deref expr)
+      ((lst lst)
+        (let ((items (. lst items)))
+          (match (list-get items 1)
+            ((some inner) inner)
+            ;; Return expr as fallback (should not happen)
+            ((none) expr))))
+      (else expr)))
+
+  (fn get-symbol-name ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
+    (@intent "The C name of a set! field; an error when the field is not a name")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+    (@pre {ctx != nil})
+    (@pre {expr != nil})
+    ;; A field that is not a name used to be emitted as /* unknown field */,
+    ;; which left cc to report it (#287)
+    (match (deref expr)
+      ((sym sym) (to-c-name (. (deref ctx) arena) (. sym name)))
+      (else
+        (do
+          (ctx-add-error-at ctx "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                            (ctx-sexpr-line expr) (ctx-sexpr-col expr))
+          "0"))))
+
+  (fn field-set-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for (set! target field value); empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; (set! (deref ptr) field value) -> (*ptr).field = value;
+    ;; (set! ptr field value) -> ptr->field = value; (if ptr is pointer)
+    ;; (set! target field value) -> target.field = value;
+    (match (list-get items 1)
+      ((some target-expr)
+        (match (list-get items 2)
+          ((some field-expr)
+            (match (list-get items 3)
+              ((some value-expr)
+                (let ((field-name (get-symbol-name ctx field-expr))
+                      ;; A range-typed field is a narrowing point (#265)
+                      (value-c (transpile-expr-narrowed ctx value-expr ""
+                                 (field-slop-type ctx target-expr
+                                   (match (deref field-expr) ((sym fs) (. fs name)) (else "")))
+                                 "assignment")))
+                ;; Check if target is (deref x)
+                (if (is-deref-expr target-expr)
+                  ;; (set! (deref ptr) field value) -> (*ptr).field = value;
+                  (let ((inner-expr (get-deref-inner target-expr))
+                        (inner-c (transpile-expr ctx inner-expr)))
+                    (ctx-str ctx "(*" (ctx-str ctx inner-c (ctx-str ctx ")." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))))
+                  ;; Check if target is a pointer
+                  (let ((target-c (transpile-expr ctx target-expr))
+                        (is-ptr (is-pointer-expr ctx target-expr)))
+                    (if is-ptr
+                      ;; Pointer access: target->field = value;
+                      (ctx-str ctx target-c (ctx-str ctx "->" (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))
+                      ;; Value access: target.field = value;
+                      (ctx-str ctx target-c (ctx-str ctx "." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))))))
+            ((none) (do (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+          ((none) (do (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+      ((none) (do (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items)) ""))))
+
+  (fn typed-field-set-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for (set! target field Type value); empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    ;; 5-arg form: (set! target field Type value)
+    ;; items[0]=set!, items[1]=target, items[2]=field, items[3]=Type, items[4]=value
+    (let ((arena (. (deref ctx) arena)))
+      (match (list-get items 1)
+        ((some target-expr)
+          (match (list-get items 2)
+            ((some field-expr)
+              (match (list-get items 3)
+                ((some type-expr)
+                  (match (list-get items 4)
+                    ((some value-expr)
+                      (let ((field-name (get-symbol-name ctx field-expr))
+                            (c-type (to-c-type arena type-expr)))
+                        ;; Build target access: (*ptr). or target-> or target.
+                        (let ((target-access
+                                (if (is-deref-expr target-expr)
+                                  ;; (deref ptr) -> (*ptr).
+                                  (let ((inner-expr (get-deref-inner target-expr))
+                                        (inner-c (transpile-expr ctx inner-expr)))
+                                    (ctx-str ctx "(*" (ctx-str ctx inner-c ").")))
+                                  ;; Check if pointer
+                                  (let ((target-c (transpile-expr ctx target-expr))
+                                        (is-ptr (is-pointer-expr ctx target-expr)))
+                                    (if is-ptr
+                                      (ctx-str ctx target-c "->")
+                                      (ctx-str ctx target-c "."))))))
+                          ;; Check if Option type
+                          (if (ctx-is-option-c-type ctx c-type)
+                            ;; Option type - handle none and (some x)
+                            (if (is-none-form value-expr)
+                              ;; none -> {.has_value = false}
+                              (ctx-str ctx target-access
+                                (ctx-str ctx field-name
+                                  (ctx-str3 ctx " = (" c-type "){.has_value = false};")))
+                              ;; Check for (some x)
+                              (match (get-some-value value-expr)
+                                ((some inner-val)
+                                  ;; (some x) -> {.has_value = 1, .value = x}
+                                  (let ((val-c (transpile-expr ctx inner-val)))
+                                    (ctx-str ctx target-access
+                                      (ctx-str ctx field-name
+                                        (ctx-str5 ctx " = (" c-type "){.has_value = 1, .value = " val-c "};")))))
+                                ((none)
+                                  ;; Regular value
+                                  (let ((val-c (transpile-expr-narrowed ctx value-expr c-type (sexpr-to-type-string arena type-expr) "assignment")))
+                                    (ctx-str ctx target-access
+                                      (ctx-str ctx field-name
+                                        (ctx-str ctx " = " (ctx-str ctx val-c ";"))))))))
+                            ;; Not Option type - regular assignment
+                            (let ((val-c (transpile-expr-narrowed ctx value-expr c-type (sexpr-to-type-string arena type-expr) "assignment")))
+                              (ctx-str ctx target-access
+                                (ctx-str ctx field-name
+                                  (ctx-str ctx " = " (ctx-str ctx val-c ";")))))))))
+                    ((none) (do (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line type-expr) (ctx-sexpr-col type-expr)) ""))))
+                ((none) (do (ctx-add-error-at ctx "missing set! type" (ctx-sexpr-line field-expr) (ctx-sexpr-col field-expr)) ""))))
+            ((none) (do (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)) ""))))
+        ((none) (do (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items)) "")))))
+
+  (fn set-field-c ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
+    (@intent "The C statement for a field set!, with or without the field's type; empty when the form is malformed")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
+    (@pre {ctx != nil})
+    (if (== (list-len items) 5)
+      (typed-field-set-c ctx items)
+      (field-set-c ctx items)))
+
   (fn transpile-set-expr ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Transpile set! as expression (side effect, returns 0)")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
     (@pre {ctx != nil})
     ;; (set! target value) -> ({ target = value; (void)0; })
     ;; or (set! (@ arr idx) value) -> ({ arr[idx] = value; (void)0; })
+    ;; or (set! target field value) -> ({ target.field = value; (void)0; })
     (let ((arena (. (deref ctx) arena))
           (len (list-len items))
           ;; Before the self-assign shortcut: (set! x x) on a read-only x is
@@ -6060,6 +6446,11 @@
         "({ (void)0; })"
       (if (< len 3)
         "({ (void)0; })"
+      (if (or (== len 4) (== len 5))
+        ;; (set! target field value) and (set! target field Type value): the
+        ;; statement form's assignment. items[2] is the field there, not the
+        ;; value (#187)
+        (ctx-str3 ctx "({ " (set-field-c ctx items) " (void)0; })")
         (match (list-get items 1)
           ((some target-expr)
             (match (list-get items 2)
@@ -6112,7 +6503,7 @@
                       (let ((target-c (transpile-expr ctx target-expr)))
                         (ctx-str5 ctx "({ " target-c " = " val-c "; (void)0; })"))))))
               ((none) "({ (void)0; })")))
-          ((none) "({ (void)0; })"))))))
+          ((none) "({ (void)0; })")))))))
 
   ;; ============================================================
   ;; Arena Detection for collection builtins
@@ -7962,7 +8353,7 @@
               ((lst param-lst)
                 (let ((param-items (. param-lst items)))
                   (when (>= (list-len param-items) 1)
-                    (match (list-get param-items 0)
+                    (match (list-get param-items (param-name-index param-items))
                       ((some name-expr)
                         (match (deref name-expr)
                           ((sym name-sym)
@@ -8286,6 +8677,63 @@
         (set! i (+ i 1)))
       (ctx-str ctx result " }")))
 
+  ;; ============================================================
+  ;; Parameter modes
+  ;;
+  ;; (mode name Type) or (name Type), for a named function's parameters (defn)
+  ;; and a lambda's. A lambda's were read as (name Type) whatever their
+  ;; length, so (fn ((mut n Int)) ...) declared a parameter mut of type n (#189).
+  ;; ============================================================
+
+  (fn is-param-mode ((items (List (Ptr SExpr))))
+    (@intent "Check whether a parameter form is (mode name Type)")
+    (@spec (((List (Ptr SExpr))) -> Bool))
+    ;; Any three-element form: check-param-mode reports a mode word that is
+    ;; not in or mut, rather than reading it as the parameter's name
+    (>= (list-len items) 3))
+
+  (fn param-mode-word ((items (List (Ptr SExpr))))
+    (@intent "The mode word of a (mode name Type) parameter form")
+    (@spec (((List (Ptr SExpr))) -> String))
+    (match (list-get items 0)
+      ((some first)
+        (match (deref first)
+          ((sym sym) (. sym name))
+          (else "")))
+      ((none) "")))
+
+  (fn param-name-index ((items (List (Ptr SExpr))))
+    (@intent "Where a parameter form has its name: 1 in (mode name Type), 0 in (name Type); its type follows")
+    (@spec (((List (Ptr SExpr))) -> Int))
+    (if (is-param-mode items) 1 0))
+
+  (fn check-param-mode ((ctx (Ptr TranspileContext)) (mode String) (name String)
+                        (slop-type String) (at (Ptr SExpr)))
+    (@intent "Report a parameter mode that is not allowed")
+    (@spec (((Ptr TranspileContext) String String String (Ptr SExpr)) -> Unit))
+    (@pre {ctx != nil})
+    ;; in is the default; mut is a local copy, which for a List, Map or Set
+    ;; would share the caller's storage; anything else is not a mode. The
+    ;; checker reports the same, but a build drops its diagnostics (#93).
+    (when (not (or (string-eq mode "in")
+                   (and (string-eq mode "mut") (not (is-container-slop-type ctx slop-type)))))
+      (ctx-add-error-at ctx (param-mode-error-message (. (deref ctx) arena) mode name)
+        (ctx-sexpr-line at) (ctx-sexpr-col at))))
+
+  (fn is-container-slop-type ((ctx (Ptr TranspileContext)) (slop-type String))
+    (@intent "Whether a SLOP type, through its aliases, is a List, Map or Set")
+    (@spec (((Ptr TranspileContext) String) -> Bool))
+    (@pre {ctx != nil})
+    (let ((mut t slop-type)
+          (mut steps 0))
+      (while (and (< steps 8) (not (starts-with t "(")))
+        (let ((resolved (resolve-type-alias ctx t)))
+          (if (string-eq resolved t)
+            (set! steps 8)
+            (set! t resolved)))
+        (set! steps (+ steps 1)))
+      (or (starts-with t "(List ") (starts-with t "(Map ") (starts-with t "(Set "))))
+
   (fn build-lambda-params ((ctx (Ptr TranspileContext)) (params (List (Ptr SExpr))))
     (@intent "Build C parameter string from lambda params list")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> String))
@@ -8303,11 +8751,11 @@
                   ((lst param-lst)
                     (let ((param-items (. param-lst items)))
                       (when (>= (list-len param-items) 2)
-                        (match (list-get param-items 0)
+                        (match (list-get param-items (param-name-index param-items))
                           ((some name-expr)
                             (match (deref name-expr)
                               ((sym name-sym)
-                                (match (list-get param-items 1)
+                                (match (list-get param-items (+ (param-name-index param-items) 1))
                                   ((some type-expr)
                                     (let ((param-name (to-c-name arena (. name-sym name)))
                                           (param-type (to-c-type-prefixed ctx type-expr)))
@@ -8336,17 +8784,21 @@
               ((lst param-lst)
                 (let ((param-items (. param-lst items)))
                   (when (>= (list-len param-items) 2)
-                    (match (list-get param-items 0)
+                    (match (list-get param-items (param-name-index param-items))
                       ((some name-expr)
                         (match (deref name-expr)
                           ((sym name-sym)
-                            (match (list-get param-items 1)
+                            (match (list-get param-items (+ (param-name-index param-items) 1))
                               ((some type-expr)
                                 (let ((param-name (. name-sym name))
                                       (c-name (to-c-name arena param-name))
                                       (c-type (to-c-type-prefixed ctx type-expr))
-                                      (is-ptr (is-pointer-type-sexpr type-expr)))
-                                  (ctx-bind-var ctx (VarEntry param-name c-name c-type "" is-ptr false false "" "" 'origin-param))))
+                                      (is-ptr (is-pointer-type-sexpr type-expr))
+                                      ;; An unmarked or in parameter is read-only; a
+                                      ;; mut one is a local copy, as a function's is
+                                      (mode (if (is-param-mode param-items) (param-mode-word param-items) "in")))
+                                  (check-param-mode ctx mode param-name (sexpr-to-type-string arena type-expr) name-expr)
+                                  (ctx-bind-var ctx (VarEntry param-name c-name c-type "" is-ptr (string-eq mode "mut") false "" "" 'origin-param))))
                               ((none) (do))))
                           (else (do))))
                       ((none) (do))))))

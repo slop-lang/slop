@@ -1,0 +1,21 @@
+;; A @generic function's body is emitted once, with T unresolved, so the
+;; Option that (list-get xs 0) yields has no C type to name. The transpiler
+;; says so. It used to write the type as slop_option___typevar_error__, an
+;; undeclared name, and leave cc to reject the generated C (#182).
+
+(module main
+  (fn first-or ((xs (List T)) (dflt T))
+    (@intent "First element, or the default")
+    (@generic (T))
+    (@spec (((List T) T) -> T))
+    (match (list-get xs 0)
+      ((some x) x)
+      ((none) dflt)))
+
+  (fn main ()
+    (@intent "Build must fail")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((xs (list-new arena Int)))
+        (list-push xs 40)
+        (first-or xs 0)))))

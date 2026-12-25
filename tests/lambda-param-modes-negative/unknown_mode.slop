@@ -1,0 +1,11 @@
+;; A word that is not a mode on a lambda parameter (#189): reported like a
+;; named function's, where it used to be read as the parameter's name.
+
+(module main
+  (import helper (one))
+
+  (fn main ()
+    (@intent "Must fail")
+    (@spec (() -> Int))
+    (let ((f (fn ((ref r Int)) (@spec ((Int) -> Int)) r)))
+      (f (one)))))

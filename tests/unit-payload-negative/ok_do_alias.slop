@@ -1,0 +1,20 @@
+;; The Result is named through an alias: the slot is still known, and still
+;; not Unit (#301).
+
+(module main
+  (type E (enum bad))
+  (type Found (Result String E))
+
+  (fn f ((n Int))
+    (@intent "ok of an empty do where the alias declares a String")
+    (@spec ((Int) -> Found))
+    (if (> n 0)
+      (ok (do))
+      (error 'bad)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (match (f 1)
+      ((ok _) 0)
+      ((error _) 1))))

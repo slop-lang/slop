@@ -245,6 +245,18 @@
                                 (let ((inner-type (get-field-type env arena (get-type-arg type-expr 1))))
                                   (resolved-type-set-inner resolved inner-type)))
                               ((none) (do))))
+                          ;; (type ShortName (String 1 .. 10)) is a String in C, as
+                          ;; (type Name String) is: the range is not enforced and
+                          ;; does not pick an integer type (#338). Recorded with
+                          ;; String as its inner, as that symbol alias is, it is
+                          ;; followed to String instead of being left as an alias
+                          ;; of nothing, so a numeric literal pattern against it
+                          ;; is the checker's error and not cc's (#150).
+                          ((is-form type-expr "String")
+                            (match (env-lookup-own-type env type-name)
+                              ((some resolved)
+                                (resolved-type-set-inner resolved (env-get-string-type env)))
+                              ((none) (do))))
                           (else
                             (let ((alias-name (sexpr-get-symbol-name type-expr)))
                               (when (not (string-eq alias-name ""))

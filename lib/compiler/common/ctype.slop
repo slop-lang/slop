@@ -18,7 +18,7 @@
     ;; Type category predicates
     is-int-type is-float-type is-bool-type is-numeric-type
     ;; Range type handling
-    range-type-to-c-type
+    range-type-to-c-type is-length-range-base
     ;; C keyword check
     is-c-keyword
     ;; Type variable detection
@@ -659,6 +659,28 @@
   ;; ============================================================
   ;; Range Type Handling
   ;; ============================================================
+
+  (fn is-length-range-base ((name String))
+    (@intent "Whether a range over this base bounds a length, so a named alias of it is the base type itself")
+    (@spec ((String) -> Bool))
+    (@pure)
+    ;; (String 1 .. 50) is a slop_string: the bounds are a length the checker
+    ;; does not enforce, and they do not pick a C integer type, which is what a
+    ;; named alias of one used to get (#338).
+    ;;
+    ;; Float, F32 and F64 are deliberately not here, though an alias of
+    ;; (Float 0 .. 100) is an integer typedef too and truncates. Such an alias
+    ;; builds and runs today, so making it a double changes what programs
+    ;; compute, and cc rejects the % and & the checker allows on one. That
+    ;; needs a release where the change is announced.
+    (@example ("String") -> true)
+    (@example ("Bytes") -> true)
+    (@example ("Float") -> false)
+    (@example ("Int") -> false)
+    (@example ("U8") -> false)
+    (@example ("Pct") -> false)
+    (or (string-eq name "String")
+        (string-eq name "Bytes")))
 
   (fn range-type-to-c-type ((arena Arena) (items (List (Ptr SExpr))) (len Int))
     (@intent "Convert (Int min .. max) range type to smallest C type")

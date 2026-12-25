@@ -1,0 +1,151 @@
+;; Field access through a pointer-typed field (#188). (. (. p next) v), with
+;; next a (Ptr Node), is p->next->v. is-pointer-expr answered false for a
+;; (. X f) whatever f's type, so the access was written p->next.v and only cc
+;; noticed. The same question decides the operator of a set! target, where
+;; the statement form asked it of variables only.
+
+(module main
+  (type Node (record (v Int) (next (Ptr Node))))
+  ;; A value record that holds a pointer
+  (type Holder (record (id Int) (head (Ptr Node))))
+  ;; A value record that holds a record: each step is decided on its own
+  (type Pair (record (a Node) (b Int)))
+  ;; An Option of a pointer is a value, and is matched, not dereferenced
+  (type Link (record (v Int) (next (Option (Ptr Link)))))
+
+  (fn make-node ((arena Arena) (v Int) (next (Ptr Node)))
+    (@intent "A heap node")
+    (@spec ((Arena Int (Ptr Node)) -> (Ptr Node)))
+    (@alloc arena)
+    (let ((p (cast (Ptr Node) (arena-alloc arena (sizeof Node)))))
+      (set! p v v)
+      (set! p next next)
+      p))
+
+  (fn second-v ((p (Ptr Node)))
+    (@intent "Two levels, starting from a pointer")
+    (@spec (((Ptr Node)) -> Int))
+    (. (. p next) v))
+
+  (fn third-v ((p (Ptr Node)))
+    (@intent "Three levels, starting from a pointer")
+    (@spec (((Ptr Node)) -> Int))
+    (. (. (. p next) next) v))
+
+  (fn held-sum ((h Holder))
+    (@intent "A pointer field reached through a value record, one and two steps on")
+    (@spec ((Holder) -> Int))
+    (+ (. (. h head) v) (. (. (. h head) next) v)))
+
+  (fn held-ptr-sum ((h (Ptr Holder)))
+    (@intent "The same through a pointer to the record")
+    (@spec (((Ptr Holder)) -> Int))
+    (+ (. (. h head) v) (. (. (. h head) next) v)))
+
+  (fn deref-v ((p (Ptr Node)))
+    (@intent "The spelling that always worked keeps working")
+    (@spec (((Ptr Node)) -> Int))
+    (+ (. (deref (. p next)) v) (. (deref (. (deref (. p next)) next)) v)))
+
+  (fn pair-sum ((p Pair) (q (Ptr Pair)))
+    (@intent "A record-typed field is a value and keeps `.`")
+    (@spec ((Pair (Ptr Pair)) -> Int))
+    (+ (. (. p a) v) (. (. q a) v)))
+
+  (fn pair-next-v ((q (Ptr Pair)))
+    (@intent "Pointer, value, pointer: -> . ->")
+    (@spec (((Ptr Pair)) -> Int))
+    (. (. (. q a) next) v))
+
+  (fn link-next-v ((l (Ptr Link)))
+    (@intent "An (Option (Ptr T)) field is not a pointer")
+    (@spec (((Ptr Link)) -> Int))
+    (match (. l next)
+      ((some n) (. n v))
+      ((none) -1)))
+
+  (fn set-through ((p (Ptr Node)))
+    (@intent "set! of a field of what a pointer field points to")
+    (@spec (((Ptr Node)) -> Int))
+    (set! (. p next) v 9)
+    (set! (. (. p next) next) v 10)
+    (+ (. (. p next) v) (. (. (. p next) next) v)))
+
+  (fn set-through-typed ((p (Ptr Node)))
+    (@intent "The same with the field's type written out")
+    (@spec (((Ptr Node)) -> Int))
+    (set! (. p next) v Int 30)
+    (set! (. (. p next) next) v Int 31)
+    (+ (. (. p next) v) (. (. (. p next) next) v)))
+
+  (fn set-place ((p (Ptr Node)) (h Holder))
+    (@intent "set! of a place that is itself a chain")
+    (@spec (((Ptr Node) Holder) -> Int))
+    (set! (. (. p next) v) 21)
+    (set! (. (. (. h head) next) next) v 22)
+    (+ (. (. p next) v) (. (. (. p next) next) v)))
+
+  (fn in-closure ((p (Ptr Node)))
+    (@intent "A chain off a captured pointer")
+    (@spec (((Ptr Node)) -> Int))
+    (with-arena 1024
+      (let ((f (fn ((k Int)) (@spec ((Int) -> Int)) (+ k (. (. p next) v)))))
+        (f 100))))
+
+  (fn in-loops ((arena Arena) (p (Ptr Node)))
+    (@intent "Chains off a let, a for-each and a match binding, and in a condition")
+    (@spec ((Arena (Ptr Node)) -> Int))
+    (let ((xs (list-new arena (Ptr Node)))
+          (q (. p next))
+          (mut cur p)
+          (mut sum 0))
+      (list-push xs p)
+      (for-each (n xs)
+        (set! sum (+ sum (. (. n next) v))))
+      (match (list-get xs 0)
+        ((some m) (set! sum (+ sum (. (. m next) v))))
+        ((none) (do)))
+      (while (and (!= (. cur next) nil) (> (. (. cur next) v) 0))
+        (set! sum (+ sum (. (. cur next) v)))
+        (set! cur (. cur next)))
+      (+ sum (. (. q next) v))))
+
+  (fn check ((name String) (ok Bool))
+    (@intent "Report one case; 1 when it failed")
+    (@spec ((String Bool) -> Int))
+    (if ok
+      0
+      (do (println name) 1)))
+
+  (fn main ()
+    (@intent "Exit with the number of chains that read or wrote the wrong place")
+    (@spec (() -> Int))
+    (with-arena 65536
+      (let ((c (make-node arena 3 nil))
+            (b (make-node arena 2 c))
+            (a (make-node arena 1 b))
+            (h (Holder 0 a))
+            (pr (Pair (Node 5 b) 0))
+            (last-link (cast (Ptr Link) (arena-alloc arena (sizeof Link))))
+            (first-link (cast (Ptr Link) (arena-alloc arena (sizeof Link)))))
+        (set! (deref last-link) (Link 8 none))
+        (set! (deref first-link) (Link 7 (some last-link)))
+        (let ((mut failures
+                (+ (check "two levels" (== (second-v a) 2))
+                (+ (check "three levels" (== (third-v a) 3))
+                (+ (check "through a value record" (== (held-sum h) 3))
+                (+ (check "through a pointer to a record" (== (held-ptr-sum (addr h)) 3))
+                (+ (check "with an explicit deref" (== (deref-v a) 5))
+                (+ (check "a record-typed field" (== (pair-sum pr (addr pr)) 10))
+                (+ (check "pointer, value, pointer" (== (pair-next-v (addr pr)) 2))
+                (+ (check "an Option of a pointer: some" (== (link-next-v first-link) 8))
+                (+ (check "an Option of a pointer: none" (== (link-next-v last-link) -1))
+                (+ (check "in a closure" (== (in-closure a) 102))
+                   (check "off other bindings" (== (in-loops arena a) 12))))))))))))))
+          (set! failures (+ failures (check "set! through a chain" (== (set-through a) 19))))
+          (set! failures (+ failures (check "set! reached the nodes" (and (== (. b v) 9) (== (. c v) 10)))))
+          (set! failures (+ failures (check "typed set! through a chain" (== (set-through-typed a) 61))))
+          (set! failures (+ failures (check "set! of a chained place" (== (set-place a h) 43))))
+          (set! failures (+ failures (check "set! of a chained place reached the nodes"
+                                       (and (== (. b v) 21) (== (. c v) 22)))))
+          failures)))))

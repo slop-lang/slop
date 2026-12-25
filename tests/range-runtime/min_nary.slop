@@ -1,0 +1,16 @@
+;; Every operand of min may be the answer, so every operand's bounds count
+;; (#349). The checker joined only the first two: (min 10 20 n) was known to be
+;; 10 .. 20, the range check was proved away, and 3 came back as a Band.
+
+(module main
+  (type Band (Int 10 .. 20))
+
+  (fn lowest ((n Int))
+    (@intent "The least of 10, 20 and n, which may be below the range")
+    (@spec ((Int) -> Band))
+    (min 10 20 n))
+
+  (fn main ()
+    (@intent "Return 3 as a Band")
+    (@spec (() -> Int))
+    (cast Int (lowest 3))))
