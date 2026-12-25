@@ -1,0 +1,23 @@
+;; A Result match is an if-chain on is_ok, closed the same way (#151).
+(module main
+  (type Fault (enum bad))
+
+  (fn half ((n Int))
+    (@intent "Halve an even number")
+    (@spec ((Int) -> (Result Int Fault)))
+    (if (== (% n 2) 0)
+      (ok (/ n 2))
+      (error 'bad)))
+
+  (fn code ((r (Result Int Fault)))
+    (@intent "An error arm after the wildcard")
+    (@spec (((Result Int Fault)) -> Int))
+    (match r
+      ((ok v) v)
+      (_ 0)
+      ((error e) 1)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (half 0))))

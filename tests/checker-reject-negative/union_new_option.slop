@@ -1,0 +1,14 @@
+(module main
+  (@intent "union-new on the builtin Option is an error: an Option is built with (some v) or (none) (#302)")
+
+  (fn f ((n Int))
+    (@intent "An Option built with union-new")
+    (@spec ((Int) -> (Option Int)))
+    (union-new Option some n))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (match (f 1)
+      ((some _) 0)
+      ((none) 1))))

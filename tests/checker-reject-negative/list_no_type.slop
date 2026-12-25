@@ -1,0 +1,9 @@
+(module main
+  (@intent "A list literal with no element type is an error: the type is not inferred, and the first element was read as it (#300)")
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (with-arena 1024
+      (let ((xs (list 1 2 3)))
+        (- (cast Int (list-len xs)) 3)))))

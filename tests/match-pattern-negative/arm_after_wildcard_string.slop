@@ -1,0 +1,14 @@
+;; The same with `_` in the middle of string literal arms (#151).
+(module main
+  (fn code ((s String))
+    (@intent "A string literal arm after the wildcard")
+    (@spec ((String) -> Int))
+    (match s
+      ("a" 1)
+      (_ 0)
+      ("b" 2)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code "a")))

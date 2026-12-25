@@ -616,36 +616,35 @@
     ;; (set! (deref ptr) field value) -> (*ptr).field = value;
     ;; (set! ptr field value) -> ptr->field = value; (if ptr is pointer)
     ;; (set! target field value) -> target.field = value;
-    (let ((arena (. (deref ctx) arena)))
-      (match (list-get items 1)
-        ((some target-expr)
-          (match (list-get items 2)
-            ((some field-expr)
-              (match (list-get items 3)
-                ((some value-expr)
-                  (let ((field-name (get-symbol-name arena field-expr))
-                        ;; A range-typed field is a narrowing point (#265)
-                        (value-c (transpile-expr-narrowed ctx value-expr ""
-                                   (field-slop-type ctx target-expr
-                                     (match (deref field-expr) ((sym fs) (. fs name)) (else "")))
-                                   "assignment")))
-                  ;; Check if target is (deref x)
-                  (if (is-deref-expr target-expr)
-                    ;; (set! (deref ptr) field value) -> (*ptr).field = value;
-                    (let ((inner-expr (get-deref-inner target-expr))
-                          (inner-c (transpile-expr ctx inner-expr)))
-                      (ctx-emit ctx (ctx-str ctx "(*" (ctx-str ctx inner-c (ctx-str ctx ")." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))))
-                    ;; Check if target is a pointer variable
-                    (let ((target-c (transpile-expr ctx target-expr))
-                          (is-ptr (is-pointer-target ctx target-expr)))
-                      (if is-ptr
-                        ;; Pointer access: target->field = value;
-                        (ctx-emit ctx (ctx-str ctx target-c (ctx-str ctx "->" (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))
-                        ;; Value access: target.field = value;
-                        (ctx-emit ctx (ctx-str ctx target-c (ctx-str ctx "." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))))))))
-              ((none) (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)))))
-            ((none) (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)))))
-        ((none) (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items))))))
+    (match (list-get items 1)
+      ((some target-expr)
+        (match (list-get items 2)
+          ((some field-expr)
+            (match (list-get items 3)
+              ((some value-expr)
+                (let ((field-name (get-symbol-name ctx field-expr))
+                      ;; A range-typed field is a narrowing point (#265)
+                      (value-c (transpile-expr-narrowed ctx value-expr ""
+                                 (field-slop-type ctx target-expr
+                                   (match (deref field-expr) ((sym fs) (. fs name)) (else "")))
+                                 "assignment")))
+                ;; Check if target is (deref x)
+                (if (is-deref-expr target-expr)
+                  ;; (set! (deref ptr) field value) -> (*ptr).field = value;
+                  (let ((inner-expr (get-deref-inner target-expr))
+                        (inner-c (transpile-expr ctx inner-expr)))
+                    (ctx-emit ctx (ctx-str ctx "(*" (ctx-str ctx inner-c (ctx-str ctx ")." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))))
+                  ;; Check if target is a pointer variable
+                  (let ((target-c (transpile-expr ctx target-expr))
+                        (is-ptr (is-pointer-target ctx target-expr)))
+                    (if is-ptr
+                      ;; Pointer access: target->field = value;
+                      (ctx-emit ctx (ctx-str ctx target-c (ctx-str ctx "->" (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";"))))))
+                      ;; Value access: target.field = value;
+                      (ctx-emit ctx (ctx-str ctx target-c (ctx-str ctx "." (ctx-str ctx field-name (ctx-str ctx " = " (ctx-str ctx value-c ";")))))))))))
+            ((none) (ctx-add-error-at ctx "missing set! value" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)))))
+          ((none) (ctx-add-error-at ctx "missing set! field" (ctx-sexpr-line target-expr) (ctx-sexpr-col target-expr)))))
+      ((none) (ctx-add-error-at ctx "missing set! target" (ctx-list-first-line items) (ctx-list-first-col items)))))
 
   (fn transpile-typed-field-set ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Transpile typed field assignment: (set! target field Type value)")
@@ -662,7 +661,7 @@
                 ((some type-expr)
                   (match (list-get items 4)
                     ((some value-expr)
-                      (let ((field-name (get-symbol-name arena field-expr))
+                      (let ((field-name (get-symbol-name ctx field-expr))
                             (c-type (to-c-type arena type-expr)))
                         ;; Build target access: (*ptr). or target-> or target.
                         (let ((target-access
@@ -739,13 +738,20 @@
             ((none) expr))))
       (else expr)))
 
-  (fn get-symbol-name ((arena Arena) (expr (Ptr SExpr)))
-    (@intent "Get name from a symbol expression, converted to C identifier")
-    (@spec ((Arena (Ptr SExpr)) -> String))
+  (fn get-symbol-name ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
+    (@intent "The C name of a set! field; an error when the field is not a name")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
+    (@pre {ctx != nil})
     (@pre {expr != nil})
+    ;; A field that is not a name used to be emitted as /* unknown field */,
+    ;; which left cc to report it (#287)
     (match (deref expr)
-      ((sym sym) (to-c-name arena (. sym name)))
-      (else "/* unknown field */")))
+      ((sym sym) (to-c-name (. (deref ctx) arena) (. sym name)))
+      (else
+        (do
+          (ctx-add-error-at ctx "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                            (ctx-sexpr-line expr) (ctx-sexpr-col expr))
+          "0"))))
 
   ;; ============================================================
   ;; Do Block

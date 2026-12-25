@@ -12,7 +12,8 @@
 
   (import parser (SExpr SExprList SExprSymbol SExprString SExprNumber is-form
                   sexpr-line sexpr-col
-                  sexpr-list-len sexpr-list-get sexpr-is-list sexpr-get-symbol-name))
+                  sexpr-list-len sexpr-list-get sexpr-is-list sexpr-get-symbol-name
+                  sexpr-is-number sexpr-is-string))
   (import types (ResolvedType ResolvedTypeKind ResolvedVariant ResolvedField
                  FnSignature ParamInfo
                  resolved-type-new resolved-type-set-inner resolved-type-set-inner2
@@ -24,7 +25,8 @@
                  if-operand-count-message union-type-constructor-message comparison-operand-count-message
                  is-literal-name literal-name-message
                  RangeBounds range-bounds-new range-bounds-unbounded range-add range-sub range-mul
-                 range-union resolved-type-with-range int-range-expr-bounds))
+                 range-union resolved-type-with-range int-range-expr-bounds
+                 resolved-type-to-slop-string))
   (import type-env (TypeEnv env-arena env-push-scope env-pop-scope
                env-bind-var env-bind-var-as env-lookup-var env-lookup-binding VarBinding env-lookup-type
                env-lookup-function env-lookup-function-direct env-lookup-variant env-lookup-constant
@@ -1136,7 +1138,8 @@
 
         ;; (set! var expr) - infer expr for error checking, returns Unit
         ((string-eq op "set!")
-          (do (check-set-target env items len)
+          (do (check-set-field-name env items len line col)
+              (check-set-target env items len)
               ;; The value is the last element in every form: (set! var v),
               ;; (set! T f v) and (set! T f Type v). The last of these used to
               ;; infer its Type in place of the value. The place written is a
@@ -1370,6 +1373,7 @@
         ;; (union-new TypeName variant value) - create union instance
         ((string-eq op "union-new")
           (do
+          (check-union-new-type env items line col)
           ;; Visit value expression at index 3 (skip type name and variant name)
           (when (>= len 4)
             (match (list-get items 3)
@@ -1458,6 +1462,15 @@
                       (do (check-builtin-args env op 1 (- len 1) line col)
                           (check-option-predicate-arg env op items len line col)
                           (env-get-bool-type env)))
+                    ;; (unwrap opt) -> T, Option only. Its argument is checked
+                    ;; (#339); the result stays Unknown, as it was when unwrap
+                    ;; fell through to the unknown-callee case below. A local
+                    ;; of the name wins, as it does for is-none.
+                    ((and (string-eq op "unwrap")
+                          (match (env-lookup-callable env op) ((some v) false) ((none) true)))
+                      (do (check-unwrap-arg env items line col)
+                          (infer-body-exprs env expr 2)
+                          (env-get-unknown-type env)))
                     ;; (arena-alloc arena Type) - return (Ptr Type)
                     ;; Also supports (arena-alloc arena size-expr) for raw byte allocation
                     ((string-eq op "arena-alloc")
@@ -1719,6 +1732,7 @@
                     ;; a (List Type), the type being the first item (#362)
                     ((string-eq op "list")
                       (do (infer-builtin-args-before env expr (literal-arena-option-at env op items line col))
+                          (check-list-literal-type env items line col)
                           (let ((arena (env-arena env))
                                 (list-type (resolved-type-new arena 'rk-list "List" (none) "slop_list_t*"))
                                 (elem-type (list-elem-type-arg env items 1)))
@@ -2159,6 +2173,25 @@
               (resolve-simple-type env tname)))))
       ((none) nil)))
 
+  (fn check-list-literal-type ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Report a list literal that has a value where its element type belongs")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; The element type is required and never inferred: the transpiler reads the
+    ;; first item as the type whatever it is, so (list 1 2 3) became a list of
+    ;; void* holding 2 and 3, and cc reported the assignments (#300). A number
+    ;; or a string is never a type. A symbol or a form may be one, and is left
+    ;; to type resolution.
+    (match (list-get items 1)
+      ((some first)
+        (when (or (sexpr-is-number first) (sexpr-is-string first))
+          (let ((has-pos (> (sexpr-line first) 0)))
+            (env-add-error env
+              "a list literal needs its element type before its elements, as in (list Int 1 2 3)"
+              (if has-pos (sexpr-line first) line)
+              (if has-pos (sexpr-col first) col)))))
+      ((none) (do))))
+
   (fn infer-arith-expr ((env (Ptr TypeEnv)) (op String) (items (List (Ptr SExpr)))
                         (line Int) (col Int))
     (@intent "Check an arithmetic form's operands and infer its result type")
@@ -2375,6 +2408,31 @@
           (env-check-range-narrowing env
             (string-build arena (list String "field '" field-name "' of " (. (deref rec-type) name)))
             field-type val-type (sexpr-line val-expr) (sexpr-col val-expr))))
+      ((none) (do))))
+
+  (fn check-union-new-type ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Report a union-new that names the builtin Result or Option")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; union-new builds a tagged union, and neither a Result nor an Option is
+    ;; laid out as one: (union-new Result ok v) was emitted as
+    ;; ((Result){ .tag = Result_ok ... }), naming a C type that does not exist
+    ;; (#302). A union the program itself calls Result or Option is found by
+    ;; the lookup and is left alone.
+    (match (list-get items 1)
+      ((some type-expr)
+        (let ((name (sexpr-get-symbol-name type-expr))
+              (has-pos (> (sexpr-line type-expr) 0)))
+          (when (and (or (string-eq name "Result") (string-eq name "Option"))
+                     (match (env-lookup-type env name)
+                       ((some t) (not (resolved-type-is-union t)))
+                       ((none) true)))
+            (env-add-error env
+              (if (string-eq name "Result")
+                "union-new does not build a Result; write (ok v) or (error e)"
+                "union-new does not build an Option; write (some v) or (none)")
+              (if has-pos (sexpr-line type-expr) line)
+              (if has-pos (sexpr-col type-expr) col)))))
       ((none) (do))))
 
   (fn check-union-constructor ((env (Ptr TypeEnv)) (the-type (Ptr ResolvedType))
@@ -2731,6 +2789,26 @@
             (check-mutation env target path (if (== (. path depth) 0) 'mut-assign 'mut-field)))))
       ((none) (do))))
 
+  (fn check-set-field-name ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (len Int)
+                            (line Int) (col Int))
+    (@intent "Report a field set! whose field is not a name")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; With three or four operands the second is a field: (set! T f v) and
+    ;; (set! T f Type v). (set! x (Option Int) none), written like a typed let
+    ;; binding, has a form there; nothing reported it, and the transpiler
+    ;; emitted /* unknown field */ for cc to trip over (#287).
+    (when (>= len 4)
+      (match (list-get items 2)
+        ((some f)
+          (when (string-eq (sexpr-get-symbol-name f) "")
+            (let ((has-pos (> (sexpr-line f) 0)))
+              (env-add-error env
+                "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                (if has-pos (sexpr-line f) line)
+                (if has-pos (sexpr-col f) col)))))
+        ((none) (do)))))
+
   (fn check-len-operand ((env (Ptr TypeEnv)) (op String) (expected String)
                          (items (List (Ptr SExpr))) (line Int) (col Int))
     (@intent "Report a map-len / set-len operand that is not the collection the builtin counts")
@@ -2872,6 +2950,24 @@
                         reported-name)))
                   line col)))))
         ((none) (do)))))
+
+  (fn check-unwrap-arg ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Infer unwrap's argument and reject one that is a (Result T E)")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> Unit))
+    (@pre (!= env nil))
+    ;; unwrap is Option-only: the runtime's macro reads .has_value and .value,
+    ;; which a Result does not have, so cc reported "no member named 'value'"
+    ;; (#339). Only a type known to be a Result is reported. An unresolved type
+    ;; may be an Option, and a record with has-value and value fields goes
+    ;; through the macro and works, so everything else is left alone.
+    (match (list-get items 1)
+      ((some arg)
+        (let ((arg-type (resolve-alias-chain (infer-expr env arg))))
+          (when (== (. (deref arg-type) kind) 'rk-result)
+            (env-add-error env
+              "'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))"
+              line col))))
+      ((none) (do))))
 
   (fn infer-builtin-args ((env (Ptr TypeEnv)) (expr (Ptr SExpr)))
     (@intent "Infer types of all arguments in a builtin call to catch nested errors")
@@ -3266,6 +3362,202 @@
         found)
       false))
 
+  ;; ============================================================
+  ;; Literal Patterns Against The Type They Match (#150)
+  ;;
+  ;; A literal pattern lowers to a C comparison with the value it sits on:
+  ;; slop_string_eq for a string literal, == for a number or a boolean.
+  ;; Nothing checked that the value could be compared that way, so
+  ;; ((num "x") ...) on an Int payload and ((word 0) ...) on a String one
+  ;; passed the checker and were rejected by cc.
+  ;;
+  ;; Only a kind that can never be compared is reported. Every pairing C
+  ;; accepts is left alone -- a number against a Bool, an enum or a Float, a
+  ;; boolean against an Int -- whether or not the arm could ever match,
+  ;; because those programs build and run.
+  ;; So is every pattern the transpiler never compares:
+  ;; check-match-literal-kinds lists them.
+  ;; ============================================================
+
+  (type LiteralPatternKind (enum lpk-none lpk-string lpk-number lpk-boolean))
+
+  (type PatternValueClass (enum pvc-unknown pvc-string pvc-scalar pvc-aggregate))
+
+  (fn literal-pattern-kind ((item (Ptr SExpr)))
+    (@intent "The kind of literal a pattern position holds; lpk-none for a name or a nested form")
+    (@spec (((Ptr SExpr)) -> LiteralPatternKind))
+    (@pre (!= item nil))
+    (@pure)
+    (match (deref item)
+      ((str _) 'lpk-string)
+      ((num _) 'lpk-number)
+      ((sym s)
+        (if (or (string-eq (. s name) "true") (string-eq (. s name) "false"))
+          'lpk-boolean
+          'lpk-none))
+      (else 'lpk-none)))
+
+  (fn pattern-value-class ((t (Ptr ResolvedType)))
+    (@intent "How C compares a value of this type: as a string, a scalar, an aggregate, or not known")
+    (@spec (((Ptr ResolvedType)) -> PatternValueClass))
+    (@pre (!= t nil))
+    ;; pvc-unknown is the answer for every type this pass cannot vouch for:
+    ;; Unknown, a generic T, a form alias the chain stops on (#101), a range
+    ;; over anything but Int, a pointer (a pointer scrutinee is dereferenced
+    ;; before it is compared), and the containers not listed here. A mismatch
+    ;; is only ever reported against the other three classes.
+    (let ((r (resolve-alias-chain t))
+          (kind (. (deref r) kind))
+          (name (. (deref r) name)))
+      (cond
+        ((or (== kind 'rk-record) (== kind 'rk-union) (== kind 'rk-list)
+             (== kind 'rk-option) (== kind 'rk-result))
+          'pvc-aggregate)
+        ((or (== kind 'rk-enum) (is-integer-like r))
+          'pvc-scalar)
+        ((== kind 'rk-primitive)
+          (cond
+            ((string-eq name "String") 'pvc-string)
+            ((or (string-eq name "Bool") (> (float-rank name) 0)) 'pvc-scalar)
+            (else 'pvc-unknown)))
+        (else 'pvc-unknown))))
+
+  (fn literal-kind-mismatch ((lit LiteralPatternKind) (target PatternValueClass))
+    (@intent "Can a literal of this kind never be compared with a value of this class?")
+    (@spec ((LiteralPatternKind PatternValueClass) -> Bool))
+    (@pure)
+    (cond
+      ;; slop_string_eq takes a slop_string and nothing else
+      ((== lit 'lpk-string)
+        (or (== target 'pvc-scalar) (== target 'pvc-aggregate)))
+      ;; == compares scalars; a slop_string and the other structs are not
+      ((or (== lit 'lpk-number) (== lit 'lpk-boolean))
+        (or (== target 'pvc-string) (== target 'pvc-aggregate)))
+      (else false)))
+
+  (fn check-literal-pattern-item ((env (Ptr TypeEnv)) (item (Ptr SExpr))
+                                  (value-type (Ptr ResolvedType)) (variant String))
+    (@intent "Report a literal pattern whose kind can never match the type it is compared with")
+    (@spec (((Ptr TypeEnv) (Ptr SExpr) (Ptr ResolvedType) String) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= item nil))
+    (@pre (!= value-type nil))
+    ;; variant is "" for a pattern on the scrutinee itself
+    (let ((lit (literal-pattern-kind item)))
+      (when (literal-kind-mismatch lit (pattern-value-class value-type))
+        (let ((arena (env-arena env))
+              (type-text (resolved-type-to-slop-string arena value-type))
+              (parts (list-new arena String)))
+          (list-push parts "a ")
+          (list-push parts (cond
+                             ((== lit 'lpk-string) "string")
+                             ((== lit 'lpk-number) "numeric")
+                             (else "boolean")))
+          (list-push parts " literal pattern cannot match ")
+          (if (string-eq variant "")
+            (do (list-push parts "a value of type ")
+                (list-push parts type-text))
+            (do (list-push parts "the payload of '")
+                (list-push parts variant)
+                (list-push parts "', which is ")
+                (list-push parts type-text)))
+          (env-add-error env (string-build arena parts) (sexpr-line item) (sexpr-col item))))))
+
+  (fn check-variant-literal-kinds ((env (Ptr TypeEnv)) (scrutinee-type (Ptr ResolvedType)) (pattern (Ptr SExpr)))
+    (@intent "Check each literal in a (variant p1 p2 ...) pattern against the payload declared at its position")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) (Ptr SExpr)) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= scrutinee-type nil))
+    (@pre (!= pattern nil))
+    ;; Only a union declares payloads to check against. A position past the
+    ;; variant's payloads has no type here and is left alone.
+    (when (== (. (deref scrutinee-type) kind) 'rk-union)
+      (let ((variant (match-pattern-head pattern))
+            (payloads (resolved-type-get-variant-payloads (env-arena env) scrutinee-type variant))
+            (n (sexpr-list-len pattern)))
+        (for (i 1 n)
+          (match (sexpr-list-get pattern i)
+            ((some item)
+              (match (list-get payloads (- i 1))
+                ((some payload-type)
+                  (check-literal-pattern-item env item payload-type variant))
+                ((none) (do))))
+            ((none) (do)))))))
+
+  (fn match-clause-pattern ((clause (Ptr SExpr)) (min-items Int))
+    (@intent "The pattern of a match clause that has at least min-items items: 1 for any clause, 2 for one with a body")
+    (@spec (((Ptr SExpr) Int) -> (Option (Ptr SExpr))))
+    (@pre (!= clause nil))
+    (if (and (sexpr-is-list clause) (>= (sexpr-list-len clause) min-items))
+      (sexpr-list-get clause 0)
+      (none)))
+
+  (fn check-match-literal-kinds ((env (Ptr TypeEnv)) (scrutinee-type (Ptr ResolvedType)) (items (List (Ptr SExpr))))
+    (@intent "Check the literal patterns of a match that every lowering compares with the value")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) (List (Ptr SExpr))) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= scrutinee-type nil))
+    ;; A literal is only an error if it reaches a comparison, and the
+    ;; transpiler does not compare every pattern it is given. What it skips
+    ;; builds and runs, so it is skipped here as well:
+    ;;   - a clause with no body is never lowered;
+    ;;   - a match whose value is used stops at its first catch-all, so nothing
+    ;;     is checked after one (as a statement that arm is an error, #151);
+    ;;   - a match with a some/none/ok/error arm is lowered as an Option or a
+    ;;     Result, which drops or reports a pattern it does not know;
+    ;;   - a literal as a whole pattern beside a variant arm, or a variant arm
+    ;;     beside such a literal, picks a different lowering as a statement
+    ;;     than as a value, so neither is checked in a match that mixes them;
+    ;;   - true/false as a whole pattern is left to the lowerings.
+    (let ((len (list-len items))
+          (mut has-tagged false)
+          (mut has-top-literal false)
+          (mut has-variant-arm false)
+          (mut i 2))
+      ;; The shape of the match, from every clause, with a body or without:
+      ;; that is what the transpiler picks the lowering from.
+      (while (< i len)
+        (match (list-get items i)
+          ((some clause)
+            (match (match-clause-pattern clause 1)
+              ((some pattern)
+                (let ((head (match-pattern-head pattern))
+                      (kind (literal-pattern-kind pattern)))
+                  (cond
+                    ((or (string-eq head "some") (string-eq head "none")
+                         (string-eq head "ok") (string-eq head "error"))
+                      (set! has-tagged true))
+                    ((sexpr-is-list pattern)
+                      (when (not (string-eq head "quote"))
+                        (set! has-variant-arm true)))
+                    ((or (== kind 'lpk-string) (== kind 'lpk-number))
+                      (set! has-top-literal true))
+                    (else (do)))))
+              ((none) (do))))
+          ((none) (do)))
+        (set! i (+ i 1)))
+      (when (not has-tagged)
+        (let ((mut j 2)
+              (mut live true))
+          (while (and (< j len) live)
+            (match (list-get items j)
+              ((some clause)
+                (match (match-clause-pattern clause 2)
+                  ((some pattern)
+                    (cond
+                      ((is-wildcard-head (match-pattern-head pattern))
+                        (set! live false))
+                      ((sexpr-is-list pattern)
+                        (when (not has-top-literal)
+                          (check-variant-literal-kinds env scrutinee-type pattern)))
+                      (else
+                        (when (and (not has-variant-arm)
+                                   (!= (literal-pattern-kind pattern) 'lpk-boolean))
+                          (check-literal-pattern-item env pattern scrutinee-type "")))))
+                  ((none) (do))))
+              ((none) (do)))
+            (set! j (+ j 1)))))))
+
   (fn string-list-contains ((names (List String)) (name String))
     (@intent "Check if a list of names contains the given name")
     (@spec (((List String) String) -> Bool))
@@ -3398,6 +3690,7 @@
                               ((none) (env-get-unit-type env)))
                             (env-get-unit-type env)))
           (mut i 2))  ;; Skip 'match' and scrutinee
+      (check-match-literal-kinds env scrutinee-type items)
       ;; Process each clause
       (while (< i len)
         (match (list-get items i)

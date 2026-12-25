@@ -1,0 +1,213 @@
+(module test-match-catch-all-order
+  (@intent "A catch-all arm in last place keeps lowering in every if-chain match")
+
+  ;; An arm after a catch-all (`_` or `else`) is now a transpiler error where
+  ;; it used to emit `} else if` with no `if` before it (#151). The error is
+  ;; raised in the if-chain lowerings, so this file runs each of them with the
+  ;; catch-all where it belongs -- last -- as a statement and as the function's
+  ;; value, under both spellings.
+  ;;
+  ;; The last two functions are the case the error deliberately leaves alone
+  ;; in a patch release: a match whose value is used is lowered separately,
+  ;; stops at its first catch-all, and has always built.
+
+  (type Paint (enum red green blue))
+  (type Fault (enum bad))
+  (type Tok (union (word String) (num Int)))
+
+  (fn int-arms ((n Int))
+    (@intent "Numeric literals, then _")
+    (@spec ((Int) -> Int))
+    (match n
+      (1 10)
+      (2 20)
+      (_ 0)))
+
+  (fn string-arms ((s String))
+    (@intent "String literals, then else")
+    (@spec ((String) -> Int))
+    (match s
+      ("a" 10)
+      ("b" 20)
+      (else 0)))
+
+  (fn enum-arms ((p Paint))
+    (@intent "Quoted enum values, then _")
+    (@spec ((Paint) -> Int))
+    (match p
+      ('red 10)
+      ('green 20)
+      (_ 0)))
+
+  (fn option-arm ((o (Option Int)))
+    (@intent "A some arm, then _")
+    (@spec (((Option Int)) -> Int))
+    (match o
+      ((some v) v)
+      (_ 0)))
+
+  (fn half ((n Int))
+    (@intent "Halve an even number")
+    (@spec ((Int) -> (Result Int Fault)))
+    (if (== (% n 2) 0)
+      (ok (/ n 2))
+      (error 'bad)))
+
+  (fn result-arm ((r (Result Int Fault)))
+    (@intent "An ok arm, then else")
+    (@spec (((Result Int Fault)) -> Int))
+    (match r
+      ((ok v) v)
+      (else 0)))
+
+  (fn payload-arms ((t Tok))
+    (@intent "Payload literals, then _")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((num 1) 10)
+      ((word "a") 20)
+      (_ 0)))
+
+  (fn int-statement ((n Int))
+    (@intent "Numeric literals, then else, in a match used as a statement")
+    (@spec ((Int) -> Int))
+    (let ((mut out 0))
+      (match n
+        (1 (set! out 10))
+        (2 (set! out 20))
+        (else (set! out 30)))
+      out))
+
+  (fn option-statement ((o (Option Int)))
+    (@intent "A none arm, then _, in a match used as a statement")
+    (@spec (((Option Int)) -> Int))
+    (let ((mut out 0))
+      (match o
+        ((none) (set! out 10))
+        (_ (set! out 20)))
+      out))
+
+  (fn payload-statement ((t Tok))
+    (@intent "A payload literal, then _, in a match used as a statement")
+    (@spec ((Tok) -> Int))
+    (let ((mut out 0))
+      (match t
+        ((word "a") (set! out 10))
+        (_ (set! out 20)))
+      out))
+
+  (fn int-used ((n Int))
+    (@intent "An arm after the catch-all in a match whose value is used: it is never reached")
+    (@spec ((Int) -> Int))
+    (let ((hit (match n
+                 (1 10)
+                 (_ 0)
+                 (2 20))))
+      (+ hit 0)))
+
+  (fn string-used ((s String))
+    (@intent "The same on a String, with else first")
+    (@spec ((String) -> Int))
+    (let ((hit (match s
+                 (else 0)
+                 ("a" 10))))
+      (+ hit 0)))
+
+  ;; A union match with no payload literal, and a match on bare enum names,
+  ;; lower to a switch instead. There the catch-all is `default:` and a variant
+  ;; arm after it is an ordinary `case`, which builds and is still matched;
+  ;; only a second catch-all is an error. These pin that the arm keeps working.
+
+  (fn union-switch ((t Tok))
+    (@intent "A variant arm after the catch-all in a switch on a union tag")
+    (@spec ((Tok) -> Int))
+    (match t
+      (_ 3)
+      ((word w) 1)))
+
+  (fn union-switch-used ((t Tok))
+    (@intent "The same in a match whose value is used")
+    (@spec ((Tok) -> Int))
+    (let ((hit (match t
+                 ((num n) n)
+                 (else 3)
+                 ((word w) 1))))
+      (+ hit 0)))
+
+  (fn enum-switch ((p Paint))
+    (@intent "A variant arm after the catch-all in a switch on bare enum names")
+    (@spec ((Paint) -> Int))
+    (match p
+      (red 1)
+      (_ 3)
+      (blue 2)))
+
+  (fn enum-switch-used ((p Paint))
+    (@intent "The same in a match whose value is used")
+    (@spec ((Paint) -> Int))
+    (let ((hit (match p
+                 (else 3)
+                 (green 2))))
+      (+ hit 0)))
+
+  (fn check-switches ()
+    (@intent "Switch lowerings with an arm after the catch-all")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (when (!= (union-switch (union-new Tok word "a")) 1) (set! fails (+ fails 1)))
+      (when (!= (union-switch (union-new Tok num 9)) 3) (set! fails (+ fails 1)))
+      (when (!= (union-switch-used (union-new Tok num 9)) 9) (set! fails (+ fails 1)))
+      (when (!= (union-switch-used (union-new Tok word "a")) 1) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'red) 1) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'green) 3) (set! fails (+ fails 1)))
+      (when (!= (enum-switch 'blue) 2) (set! fails (+ fails 1)))
+      (when (!= (enum-switch-used 'green) 2) (set! fails (+ fails 1)))
+      (when (!= (enum-switch-used 'red) 3) (set! fails (+ fails 1)))
+      fails))
+
+  (fn check-values ()
+    (@intent "Matches in return position")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (when (!= (int-arms 1) 10) (set! fails (+ fails 1)))
+      (when (!= (int-arms 2) 20) (set! fails (+ fails 1)))
+      (when (!= (int-arms 3) 0) (set! fails (+ fails 1)))
+      (when (!= (string-arms "a") 10) (set! fails (+ fails 1)))
+      (when (!= (string-arms "b") 20) (set! fails (+ fails 1)))
+      (when (!= (string-arms "c") 0) (set! fails (+ fails 1)))
+      (when (!= (enum-arms 'red) 10) (set! fails (+ fails 1)))
+      (when (!= (enum-arms 'green) 20) (set! fails (+ fails 1)))
+      (when (!= (enum-arms 'blue) 0) (set! fails (+ fails 1)))
+      (when (!= (option-arm (some 7)) 7) (set! fails (+ fails 1)))
+      (when (!= (option-arm (none)) 0) (set! fails (+ fails 1)))
+      (when (!= (result-arm (half 14)) 7) (set! fails (+ fails 1)))
+      (when (!= (result-arm (half 15)) 0) (set! fails (+ fails 1)))
+      (when (!= (payload-arms (union-new Tok num 1)) 10) (set! fails (+ fails 1)))
+      (when (!= (payload-arms (union-new Tok word "a")) 20) (set! fails (+ fails 1)))
+      (when (!= (payload-arms (union-new Tok num 2)) 0) (set! fails (+ fails 1)))
+      (when (!= (payload-arms (union-new Tok word "b")) 0) (set! fails (+ fails 1)))
+      fails))
+
+  (fn check-statements ()
+    (@intent "Matches used as statements, and matches whose value is used")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (when (!= (int-statement 1) 10) (set! fails (+ fails 1)))
+      (when (!= (int-statement 2) 20) (set! fails (+ fails 1)))
+      (when (!= (int-statement 3) 30) (set! fails (+ fails 1)))
+      (when (!= (option-statement (none)) 10) (set! fails (+ fails 1)))
+      (when (!= (option-statement (some 1)) 20) (set! fails (+ fails 1)))
+      (when (!= (payload-statement (union-new Tok word "a")) 10) (set! fails (+ fails 1)))
+      (when (!= (payload-statement (union-new Tok word "b")) 20) (set! fails (+ fails 1)))
+      (when (!= (payload-statement (union-new Tok num 1)) 20) (set! fails (+ fails 1)))
+      (when (!= (int-used 1) 10) (set! fails (+ fails 1)))
+      (when (!= (int-used 2) 0) (set! fails (+ fails 1)))
+      (when (!= (int-used 3) 0) (set! fails (+ fails 1)))
+      (when (!= (string-used "a") 0) (set! fails (+ fails 1)))
+      (when (!= (string-used "b") 0) (set! fails (+ fails 1)))
+      fails))
+
+  (fn main ()
+    (@intent "Entry point; the exit code is the number of failed checks")
+    (@spec (() -> Int))
+    (+ (check-values) (+ (check-statements) (check-switches)))))

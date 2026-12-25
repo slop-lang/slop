@@ -1,0 +1,18 @@
+;; A match whose value is used is lowered separately, to the same switch, and
+;; emitted the same second `default:` (#151).
+(module main
+  (type Paint (enum red green blue))
+
+  (fn code ((p Paint))
+    (@intent "Two catch-all arms in a used-value switch on an enum")
+    (@spec ((Paint) -> Int))
+    (let ((hit (match p
+                 (red 1)
+                 (_ 3)
+                 (else 4))))
+      (- hit 1)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code 'red)))

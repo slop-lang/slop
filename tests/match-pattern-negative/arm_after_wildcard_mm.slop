@@ -1,0 +1,17 @@
+;; The same error in a multi-module build, which is where a checker
+;; diagnostic would be dropped (#93) and the arm would reach cc (#151).
+(module main
+  (import mm_shapes (side-count))
+
+  (fn code ((n Int))
+    (@intent "A numeric literal arm after the wildcard")
+    (@spec ((Int) -> Int))
+    (match n
+      (3 1)
+      (_ 0)
+      (4 2)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (side-count "circle"))))

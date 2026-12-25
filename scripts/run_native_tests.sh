@@ -812,6 +812,60 @@ run_negative_check_test "$REPO_ROOT/tests/enum-pattern-negative/paren_arm.slop" 
 run_negative_build_test "$REPO_ROOT/tests/enum-pattern-negative/paren_arm.slop" "enum-paren-arm" \
     "paren_arm.slop:11:8: error: a match on enum 'Paint' names a variant as 'red, not (red)"
 
+# A literal pattern whose kind C cannot compare with the value it sits on: a
+# string literal on anything but a String, a number or a boolean on a String
+# or a struct. Each passed the checker and failed in cc (#150). The pairings
+# that do build are pinned by tests/test_match_literal_kinds.slop.
+MPN="$REPO_ROOT/tests/match-pattern-negative"
+while IFS='|' read -r mp_name mp_expected <&3; do
+    run_negative_check_test "$MPN/$mp_name.slop" "match-pattern-check-$mp_name" "$mp_expected"
+    run_negative_build_test "$MPN/$mp_name.slop" "match-pattern-build-$mp_name" "$mp_expected"
+done 3<<'MP_CASES'
+string_on_int_payload|string_on_int_payload.slop:11:13: error: a string literal pattern cannot match the payload of 'num', which is Int
+number_on_string_payload|number_on_string_payload.slop:10:14: error: a numeric literal pattern cannot match the payload of 'word', which is String
+string_on_int_scrutinee|string_on_int_scrutinee.slop:8:8: error: a string literal pattern cannot match a value of type Int
+number_on_string_scrutinee|number_on_string_scrutinee.slop:8:19: error: a numeric literal pattern cannot match a value of type String
+string_on_enum_payload|string_on_enum_payload.slop:10:13: error: a string literal pattern cannot match the payload of 'dot', which is Paint
+number_on_record_payload|number_on_record_payload.slop:11:12: error: a numeric literal pattern cannot match the payload of 'at', which is Pt
+boolean_on_string_payload|boolean_on_string_payload.slop:10:14: error: a boolean literal pattern cannot match the payload of 'word', which is String
+string_on_second_payload|string_on_second_payload.slop:10:16: error: a string literal pattern cannot match the payload of 'kv', which is Int
+MP_CASES
+
+# An arm after a catch-all (_ or else) closed the if-chain twice: `} else if`
+# with no `if` before it, which only cc rejected (#151). The transpiler reports
+# it, at the arm, in the lowerings that emitted it; `slop check` has no error
+# for it yet, so these are build tests only. The last case is a multi-module
+# build. Catch-all last, and the used-value match that still builds, are
+# tests/test_match_catch_all_order.slop.
+while IFS='|' read -r ao_name ao_expected <&3; do
+    run_negative_build_test "$MPN/$ao_name.slop" "match-arm-order-$ao_name" \
+        "$ao_name.slop:$ao_expected: error: an arm after a catch-all (_ or else) can never match" -I "$MPN"
+done 3<<'ARM_ORDER_CASES'
+arm_after_else|10:7
+arm_after_wildcard_string|9:7
+arm_after_wildcard_enum|11:7
+arm_after_wildcard_option|8:7
+arm_after_wildcard_result|18:7
+arm_after_wildcard_payload_literal|11:7
+wildcard_after_wildcard|11:9
+arm_after_wildcard_mm|12:7
+ARM_ORDER_CASES
+
+# A union match with no payload literal, and a match on bare enum names, lower
+# to a switch, where a variant arm after the catch-all is an ordinary `case`
+# and builds (tests/test_match_catch_all_order.slop). A second catch-all was a
+# second `default:`, and cc said "multiple default labels in one switch", as a
+# statement and as a used value alike (#151).
+while IFS='|' read -r sc_name sc_expected <&3; do
+    run_negative_build_test "$MPN/$sc_name.slop" "match-arm-order-$sc_name" \
+        "$sc_name.slop:$sc_expected: error: a second catch-all arm (_ or else) can never match"
+done 3<<'SECOND_CATCH_ALL_CASES'
+second_catch_all_enum|13:7
+second_catch_all_union|13:9
+second_catch_all_enum_used|12:18
+second_catch_all_union_used|13:18
+SECOND_CATCH_ALL_CASES
+
 # map-len / set-len count the collection they name; the checker rejects the
 # other one, and a well-typed use checks clean.
 run_negative_check_test "$REPO_ROOT/tests/collection-len-negative/map_len_of_set.slop" "map-len-of-set" \
@@ -1254,6 +1308,30 @@ LNM_CASES
 LPM="$REPO_ROOT/tests/literal-pattern-mm"
 run_check_clean_test "$LPM/main.slop" "literal-pattern-mm" -I "$LPM"
 run_lib_test "$LPM/main.slop" "literal-pattern-mm" -I "$LPM"
+
+# Forms the checker used to pass and cc then rejected. Each is reported once,
+# at the form, by check and by build.
+CRN="$REPO_ROOT/tests/checker-reject-negative"
+while IFS='|' read -r cr_name cr_expected <&3; do
+    run_negative_check_test "$CRN/$cr_name.slop" "checker-reject-check-$cr_name" "$cr_expected"
+    run_negative_build_test "$CRN/$cr_name.slop" "checker-reject-build-$cr_name" "$cr_expected"
+done 3<<'CRN_CASES'
+unwrap_result|unwrap_result.slop:12:8: error: 'unwrap' takes an (Option T), got a Result - take the value with (match r ((ok v) ...) ((error e) ...))
+list_no_type|list_no_type.slop:8:23: error: a list literal needs its element type before its elements, as in (list Int 1 2 3)
+set_field_not_name|set_field_not_name.slop:8:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+union_new_result|union_new_result.slop:9:16: error: union-new does not build a Result; write (ok v) or (error e)
+union_new_option|union_new_option.slop:7:16: error: union-new does not build an Option; write (some v) or (none)
+CRN_CASES
+
+# The same set! in a multi-module build, where the checker's diagnostics are
+# dropped (#93), so the transpiler reports it: as a statement and in a match arm.
+CRM="$REPO_ROOT/tests/checker-reject-negative-mm"
+while IFS='|' read -r crm_name crm_expected <&3; do
+    run_negative_build_test "$CRM/$crm_name.slop" "checker-reject-mm-$crm_name" "$crm_expected" -I "$CRM"
+done 3<<'CRM_CASES'
+set_field_not_name|set_field_not_name.slop:9:15: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+set_field_not_name_arm|set_field_not_name_arm.slop:11:27: error: set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type
+CRM_CASES
 
 # Built with SLOP_DEBUG, so contracts are compiled in and checked at run time.
 run_debug_contract_test() {

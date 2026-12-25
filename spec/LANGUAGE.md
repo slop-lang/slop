@@ -603,6 +603,15 @@ matched type does not have, is an error. Names a pattern binds are copies of
 the payload: a `list-push`/`list-pop` on one is an error, because the change
 would be lost.
 
+A literal pattern must be of a kind the value it is matched against can be
+compared with. A string literal on a number, `Bool`, record, union, list,
+`Option` or `Result`, and a number on a `String`, record, union, list,
+`Option` or `Result`, is an error, on the scrutinee or in a variant's payload
+position; so is `true`/`false` in a payload position of one of those types:
+`a string literal pattern cannot match the payload of 'num', which is Int`.
+A literal against a pointer, and `true`/`false` as a whole pattern, are not
+checked.
+
 (Array, list-rest, record, `(union Tag p)` and guard patterns are planned but
 not implemented; see section 10.)
 
@@ -639,6 +648,16 @@ Literal arms over an `Int` or a `String` never cover the type, so such a match
 needs a wildcard. A match whose value is used (a `let` initializer, an argument,
 a return) that meets a value no arm covers aborts with
 `SLOP: non-exhaustive match reached`; it never yields a default.
+
+**Arm order**: A wildcard arm goes last. An arm written after one can never
+match. Where the match lowers to an if-chain (literal, quoted enum, `Option`
+and `Result` arms, and union arms with a literal in a payload) and is used as
+a statement or as a function's value, that arm is an error:
+`an arm after a catch-all (_ or else) can never match`. A match on union
+variants with no literal in a payload lowers to a switch instead, which
+accepts a variant arm after the wildcard; there a second wildcard is the
+error, wherever the match is used:
+`a second catch-all arm (_ or else) can never match`.
 
 ## 4. Module System
 

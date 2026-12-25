@@ -1120,6 +1120,8 @@ literal                     ; Literal match (number, string)
 ; A pattern with more names than the variant has payloads, or a variant the
 ; type does not have, is an error. Bound names are copies: no list-push or
 ; list-pop on them.
+; A literal must be of a kind its value can be compared with: ((num "x") ...)
+; on an Int payload and ((word 0) ...) on a String one are errors.
 
 ### Result/Option Matching
 (match result
@@ -1135,6 +1137,11 @@ All variants must be covered, or use wildcard (_).
 The checker warns about a non-exhaustive match.
 Literal arms over Int or String need a wildcard. A match whose value is used
 aborts ("non-exhaustive match reached") on a value no arm covers.
+Put the wildcard arm last. An arm after it can never match, and is an error
+in a literal, quoted-enum ('red), Option or Result match used as a statement
+or as a function's value. A match on union variants with no payload literal
+is a switch: a variant arm after the wildcard is accepted there, and a second
+wildcard is the error.
 """,
 
     'mistakes': """## Common Mistakes

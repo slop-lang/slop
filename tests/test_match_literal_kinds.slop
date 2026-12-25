@@ -1,0 +1,394 @@
+(module test-match-literal-kinds
+  (@intent "Literal patterns that C can compare with the value they sit on keep building")
+
+  ;; The checker rejects a literal pattern whose kind can never be compared
+  ;; with the type it is matched against: a string literal on anything but a
+  ;; String, a number or a boolean on a String or a struct (#150). Before that
+  ;; only cc rejected them.
+  ;;
+  ;; This file is the other half: every pairing below built and ran before the
+  ;; check existed, so it must keep doing so. Some of them are comparisons only
+  ;; C would call sensible -- a number against a Bool or an enum, a boolean
+  ;; against an Int -- and are here because they work, not because they are
+  ;; recommended.
+
+  (type Small (Int 0 .. 10))
+  (type Count Int)
+  (type Name String)
+  (type Paint (enum red green blue))
+  (type Tok (union (word String) (num Int)))
+  (type Pair (union (kv String Int) (nothing Int)))
+  (type Box (union
+    (small Small)
+    (count Count)
+    (byte U8)
+    (wide U64)
+    (narrow I32)
+    (real Float)
+    (single F32)
+    (flag Bool)
+    (paint Paint)
+    (name Name)
+    (letter Char)))
+
+  ;; --- a literal on the scrutinee itself -----------------------------------
+
+  (fn on-int ((n Int))
+    (@intent "Numeric literals, one of them negative, on an Int")
+    (@spec ((Int) -> Int))
+    (match n
+      (5 1)
+      (-5 2)
+      (_ 0)))
+
+  (fn on-small ((n Small))
+    (@intent "A numeric literal on a named range")
+    (@spec ((Small) -> Int))
+    (match n
+      (5 1)
+      (_ 0)))
+
+  (fn on-inline-range ((n (Int 0 .. 10)))
+    (@intent "A numeric literal on an inline range")
+    (@spec (((Int 0 .. 10)) -> Int))
+    (match n
+      (5 1)
+      (_ 0)))
+
+  (fn on-count ((n Count))
+    (@intent "A numeric literal on an alias of Int")
+    (@spec ((Count) -> Int))
+    (match n
+      (5 1)
+      (_ 0)))
+
+  (fn on-byte ((b U8))
+    (@intent "A numeric literal on a U8")
+    (@spec ((U8) -> Int))
+    (match b
+      (5 1)
+      (_ 0)))
+
+  (fn on-wide ((w U64))
+    (@intent "A numeric literal on a U64")
+    (@spec ((U64) -> Int))
+    (match w
+      (5 1)
+      (_ 0)))
+
+  (fn on-narrow ((i I32))
+    (@intent "A numeric literal on an I32")
+    (@spec ((I32) -> Int))
+    (match i
+      (5 1)
+      (_ 0)))
+
+  (fn on-float ((x Float))
+    (@intent "A float literal, and an integer one, on a Float")
+    (@spec ((Float) -> Int))
+    (match x
+      (2.5 1)
+      (5 2)
+      (_ 0)))
+
+  (fn on-single ((x F32))
+    (@intent "A float literal on an F32")
+    (@spec ((F32) -> Int))
+    (match x
+      (2.5 1)
+      (_ 0)))
+
+  (fn on-int-float-literal ((n Int))
+    (@intent "A float literal on an Int")
+    (@spec ((Int) -> Int))
+    (match n
+      (5.0 1)
+      (_ 0)))
+
+  (fn on-bool ((b Bool))
+    (@intent "A numeric literal on a Bool")
+    (@spec ((Bool) -> Int))
+    (match b
+      (1 1)
+      (_ 0)))
+
+  (fn on-paint ((p Paint))
+    (@intent "A numeric literal on an enum")
+    (@spec ((Paint) -> Int))
+    (match p
+      (1 1)
+      (_ 0)))
+
+  (fn on-string ((s String))
+    (@intent "A string literal on a String")
+    (@spec ((String) -> Int))
+    (match s
+      ("a" 1)
+      (_ 0)))
+
+  (fn on-string-ptr ((p (Ptr String)))
+    (@intent "A string literal on a pointer scrutinee, which is dereferenced first")
+    (@spec (((Ptr String)) -> Int))
+    (match p
+      ("a" 1)
+      (_ 0)))
+
+  (fn on-bool-used ((a Int) (b Int))
+    (@intent "Boolean literals on a Bool, in a match whose value is used")
+    (@spec ((Int Int) -> Int))
+    (let ((hit (match (== a b)
+                 (true 1)
+                 (false 2))))
+      (+ hit 0)))
+
+  (fn on-int-used ((n Int))
+    (@intent "A numeric literal in a match whose value is used")
+    (@spec ((Int) -> Int))
+    (let ((hit (match n
+                 (5 1)
+                 (_ 0))))
+      (+ hit 0)))
+
+  (fn on-string-statement ((s String))
+    (@intent "A string literal in a match used as a statement")
+    (@spec ((String) -> Int))
+    (let ((mut hit 0))
+      (match s
+        ("a" (set! hit 1))
+        (_ (set! hit 2)))
+      hit))
+
+  ;; --- a literal in a variant payload --------------------------------------
+
+  (fn in-box ((b Box))
+    (@intent "One literal per payload type C compares with ==, and a string on a String alias")
+    (@spec ((Box) -> Int))
+    (match b
+      ((small 5) 1)
+      ((count 5) 2)
+      ((byte 5) 3)
+      ((wide 5) 4)
+      ((narrow -5) 5)
+      ((real 2.5) 6)
+      ((single 2.5) 7)
+      ((flag true) 8)
+      ((flag 0) 9)
+      ((paint 2) 10)
+      ((name "a") 11)
+      ((letter 65) 12)
+      (_ 0)))
+
+  (fn in-tok ((t Tok))
+    (@intent "A string and a number, each on the payload of its own kind")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((word "if") 1)
+      ((word _) 2)
+      ((num 3) 3)
+      ((num true) 4)
+      ((num _) 5)))
+
+  (fn in-tok-ptr ((p (Ptr Tok)))
+    (@intent "The same through a pointer to the union")
+    (@spec (((Ptr Tok)) -> Int))
+    (match p
+      ((word "if") 1)
+      ((word _) 2)
+      ((num 3) 3)
+      ((num _) 4)))
+
+  (fn in-pair ((p Pair))
+    (@intent "A literal at each position of a two-payload variant")
+    (@spec ((Pair) -> Int))
+    (match p
+      ((kv "a" 1) 1)
+      ((kv "a" _) 2)
+      ((kv _ 1) 3)
+      ((kv _ _) 4)
+      ((nothing _) 5)))
+
+  ;; --- a literal on a name bound by an outer pattern -----------------------
+
+  (fn on-bound-string ((o (Option String)))
+    (@intent "A string literal on the payload an Option arm bound")
+    (@spec (((Option String)) -> Int))
+    (match o
+      ((some s) (match s
+                  ("a" 1)
+                  (_ 2)))
+      ((none) 0)))
+
+  (fn on-bound-payloads ((t Tok))
+    (@intent "A literal on each payload a union arm bound")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((word w) (match w
+                  ("if" 1)
+                  (_ 2)))
+      ((num n) (match n
+                 (3 3)
+                 (_ 4)))))
+
+  (fn on-each ((names (List String)))
+    (@intent "A string literal on a for-each variable")
+    (@spec (((List String)) -> Int))
+    (let ((mut hits 0))
+      (for-each (s names)
+        (match s
+          ("a" (set! hits (+ hits 1)))
+          (_ (set! hits (+ hits 0)))))
+      hits))
+
+  ;; --- patterns the transpiler never compares ------------------------------
+
+  ;; None of these is good code, and each has a literal of the wrong kind in
+  ;; it. But the pattern is never lowered to a comparison, so cc never saw it
+  ;; and the program built: the check has to leave it alone too.
+
+  (fn after-catch-all ((n Int))
+    (@intent "A used-value match stops at its first catch-all, so the arm after it is never lowered")
+    (@spec ((Int) -> Int))
+    (let ((hit (match n
+                 (1 10)
+                 (_ 0)
+                 ("a" 2))))
+      (+ hit 0)))
+
+  (fn beside-option-arms ((o (Option Int)))
+    (@intent "A used-value Option match drops a pattern that is not some, none or a catch-all")
+    (@spec (((Option Int)) -> Int))
+    (let ((hit (match o
+                 ((some v) v)
+                 ((none) 3)
+                 ("a" 2))))
+      (+ hit 0)))
+
+  (fn without-a-body ((n Int))
+    (@intent "A clause with no body is never lowered")
+    (@spec ((Int) -> Int))
+    (let ((mut hit 0))
+      (match n
+        ("a")
+        (1 (set! hit 4))
+        (_ (set! hit 5)))
+      hit))
+
+  (fn payload-without-a-body ((t Tok))
+    (@intent "The same for a literal in a payload")
+    (@spec ((Tok) -> Int))
+    (let ((mut hit 0))
+      (match t
+        ((num "x"))
+        ((num n) (set! hit n))
+        ((word _) (set! hit 2)))
+      hit))
+
+  ;; --- checks --------------------------------------------------------------
+
+  (fn check-scrutinee ((arena Arena))
+    (@intent "Literals on the scrutinee")
+    (@spec ((Arena) -> Int))
+    (let ((mut fails 0)
+          (p (cast (Ptr String) (arena-alloc arena (sizeof String)))))
+      (set! (deref p) "a")
+      (when (!= (on-int 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-int -5) 2) (set! fails (+ fails 1)))
+      (when (!= (on-int 6) 0) (set! fails (+ fails 1)))
+      (when (!= (on-small 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-small 6) 0) (set! fails (+ fails 1)))
+      (when (!= (on-inline-range 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-count 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-byte (cast U8 5)) 1) (set! fails (+ fails 1)))
+      (when (!= (on-byte (cast U8 6)) 0) (set! fails (+ fails 1)))
+      (when (!= (on-wide (cast U64 5)) 1) (set! fails (+ fails 1)))
+      (when (!= (on-narrow (cast I32 5)) 1) (set! fails (+ fails 1)))
+      (when (!= (on-float 2.5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-float 5.0) 2) (set! fails (+ fails 1)))
+      (when (!= (on-float 1.0) 0) (set! fails (+ fails 1)))
+      (when (!= (on-single (cast F32 2.5)) 1) (set! fails (+ fails 1)))
+      (when (!= (on-int-float-literal 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bool true) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bool false) 0) (set! fails (+ fails 1)))
+      (when (!= (on-paint 'green) 1) (set! fails (+ fails 1)))
+      (when (!= (on-paint 'red) 0) (set! fails (+ fails 1)))
+      (when (!= (on-string "a") 1) (set! fails (+ fails 1)))
+      (when (!= (on-string "b") 0) (set! fails (+ fails 1)))
+      (when (!= (on-string-ptr p) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bool-used 1 1) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bool-used 1 2) 2) (set! fails (+ fails 1)))
+      (when (!= (on-int-used 5) 1) (set! fails (+ fails 1)))
+      (when (!= (on-int-used 6) 0) (set! fails (+ fails 1)))
+      (when (!= (on-string-statement "a") 1) (set! fails (+ fails 1)))
+      (when (!= (on-string-statement "b") 2) (set! fails (+ fails 1)))
+      fails))
+
+  (fn check-payload ((arena Arena))
+    (@intent "Literals in a variant payload")
+    (@spec ((Arena) -> Int))
+    (let ((mut fails 0)
+          (p (cast (Ptr Tok) (arena-alloc arena (sizeof Tok)))))
+      (set! (deref p) (union-new Tok word "if"))
+      (when (!= (in-box (union-new Box small 5)) 1) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box small 6)) 0) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box count 5)) 2) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box byte (cast U8 5))) 3) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box wide (cast U64 5))) 4) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box narrow (cast I32 -5))) 5) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box real 2.5)) 6) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box single (cast F32 2.5))) 7) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box flag true)) 8) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box flag false)) 9) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box paint 'blue)) 10) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box paint 'red)) 0) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box name "a")) 11) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box name "b")) 0) (set! fails (+ fails 1)))
+      (when (!= (in-box (union-new Box letter (cast Char 65))) 12) (set! fails (+ fails 1)))
+      (when (!= (in-tok (union-new Tok word "if")) 1) (set! fails (+ fails 1)))
+      (when (!= (in-tok (union-new Tok word "of")) 2) (set! fails (+ fails 1)))
+      (when (!= (in-tok (union-new Tok num 3)) 3) (set! fails (+ fails 1)))
+      (when (!= (in-tok (union-new Tok num 1)) 4) (set! fails (+ fails 1)))
+      (when (!= (in-tok (union-new Tok num 9)) 5) (set! fails (+ fails 1)))
+      (when (!= (in-tok-ptr p) 1) (set! fails (+ fails 1)))
+      (when (!= (in-pair (union-new Pair kv "a" 1)) 1) (set! fails (+ fails 1)))
+      (when (!= (in-pair (union-new Pair kv "a" 2)) 2) (set! fails (+ fails 1)))
+      (when (!= (in-pair (union-new Pair kv "b" 1)) 3) (set! fails (+ fails 1)))
+      (when (!= (in-pair (union-new Pair kv "b" 2)) 4) (set! fails (+ fails 1)))
+      (when (!= (in-pair (union-new Pair nothing 0)) 5) (set! fails (+ fails 1)))
+      fails))
+
+  (fn check-bound ((arena Arena))
+    (@intent "Literals on names an outer pattern bound")
+    (@spec ((Arena) -> Int))
+    (let ((mut fails 0))
+      (when (!= (on-bound-string (some "a")) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bound-string (some "b")) 2) (set! fails (+ fails 1)))
+      (when (!= (on-bound-string (none)) 0) (set! fails (+ fails 1)))
+      (when (!= (on-bound-payloads (union-new Tok word "if")) 1) (set! fails (+ fails 1)))
+      (when (!= (on-bound-payloads (union-new Tok word "of")) 2) (set! fails (+ fails 1)))
+      (when (!= (on-bound-payloads (union-new Tok num 3)) 3) (set! fails (+ fails 1)))
+      (when (!= (on-bound-payloads (union-new Tok num 9)) 4) (set! fails (+ fails 1)))
+      (when (!= (on-each (list String "a" "b" "a")) 2) (set! fails (+ fails 1)))
+      fails))
+
+  (fn check-never-compared ()
+    (@intent "Patterns the transpiler never compares")
+    (@spec (() -> Int))
+    (let ((mut fails 0))
+      (when (!= (after-catch-all 1) 10) (set! fails (+ fails 1)))
+      (when (!= (after-catch-all 2) 0) (set! fails (+ fails 1)))
+      (when (!= (beside-option-arms (some 7)) 7) (set! fails (+ fails 1)))
+      (when (!= (beside-option-arms (none)) 3) (set! fails (+ fails 1)))
+      (when (!= (without-a-body 1) 4) (set! fails (+ fails 1)))
+      (when (!= (without-a-body 2) 5) (set! fails (+ fails 1)))
+      (when (!= (payload-without-a-body (union-new Tok num 7)) 7) (set! fails (+ fails 1)))
+      (when (!= (payload-without-a-body (union-new Tok word "a")) 2) (set! fails (+ fails 1)))
+      fails))
+
+  (fn main ()
+    (@intent "Entry point; the exit code is the number of failed checks")
+    (@spec (() -> Int))
+    (with-arena 4096
+      (+ (check-scrutinee arena)
+         (+ (check-payload arena)
+            (+ (check-bound arena)
+               (check-never-compared)))))))

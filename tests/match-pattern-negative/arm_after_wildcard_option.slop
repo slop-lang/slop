@@ -1,0 +1,13 @@
+;; An Option match is an if-chain on has_value, closed the same way (#151).
+(module main
+  (fn code ((o (Option Int)))
+    (@intent "A some arm after the wildcard")
+    (@spec (((Option Int)) -> Int))
+    (match o
+      (_ 0)
+      ((some v) v)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (some 0))))

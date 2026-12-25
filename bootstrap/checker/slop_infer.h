@@ -32,6 +32,20 @@ typedef enum {
     infer_StepKind_step_unknown
 } infer_StepKind;
 
+typedef enum {
+    infer_LiteralPatternKind_lpk_none,
+    infer_LiteralPatternKind_lpk_string,
+    infer_LiteralPatternKind_lpk_number,
+    infer_LiteralPatternKind_lpk_boolean
+} infer_LiteralPatternKind;
+
+typedef enum {
+    infer_PatternValueClass_pvc_unknown,
+    infer_PatternValueClass_pvc_string,
+    infer_PatternValueClass_pvc_scalar,
+    infer_PatternValueClass_pvc_aggregate
+} infer_PatternValueClass;
+
 #ifndef SLOP_LIST_TYPES_SEXPR_PTR_DEFINED
 #define SLOP_LIST_TYPES_SEXPR_PTR_DEFINED
 #define SLOP_LIST_TYPES_SEXPR_PTR_IMPL_DEFINED
@@ -118,6 +132,7 @@ types_ResolvedType* infer_arith_base_type(types_ResolvedType* t);
 infer_ArithClass infer_arith_operand_class(types_ResolvedType* t);
 uint8_t infer_is_bitwise_op(slop_string op);
 types_ResolvedType* infer_list_elem_type_arg(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t idx);
+void infer_check_list_literal_type(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_arith_expr(type_env_TypeEnv* env, slop_string op, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_expr_quietly(type_env_TypeEnv* env, types_SExpr* expr);
 types_ResolvedType* infer_resolve_type_expr_quietly(type_env_TypeEnv* env, types_SExpr* type_expr);
@@ -128,6 +143,7 @@ types_ResolvedType* infer_resolve_type_expr(type_env_TypeEnv* env, types_SExpr* 
 slop_option_types_ResolvedType_ptr infer_fn_declared_return(type_env_TypeEnv* env, slop_string fn_name);
 slop_option_types_ResolvedType_ptr infer_set_target_type(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t len);
 void infer_check_field_narrowing(type_env_TypeEnv* env, types_ResolvedType* rec_type, slop_string field_name, types_ResolvedType* val_type, types_SExpr* val_expr);
+void infer_check_union_new_type(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 void infer_check_union_constructor(type_env_TypeEnv* env, types_ResolvedType* the_type, types_SExpr* expr, slop_list_types_SExpr_ptr items, int64_t len);
 void infer_check_constructor_args(type_env_TypeEnv* env, types_ResolvedType* the_type, slop_list_types_SExpr_ptr items, int64_t len);
 void infer_check_map_put(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t len);
@@ -142,10 +158,12 @@ void infer_check_mutation(type_env_TypeEnv* env, types_SExpr* target, infer_MutP
 void infer_check_param_mode(type_env_TypeEnv* env, slop_string mode, slop_string name, types_ResolvedType* param_type, types_SExpr* at);
 uint8_t infer_is_container_param_type(types_ResolvedType* t);
 void infer_check_set_target(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t len);
+void infer_check_set_field_name(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t len, int64_t line, int64_t col);
 void infer_check_len_operand(type_env_TypeEnv* env, slop_string op, slop_string expected, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 void infer_check_builtin_args(type_env_TypeEnv* env, slop_string op, int64_t expected, int64_t actual, int64_t line, int64_t col);
 types_ResolvedType* infer_resolve_alias_chain(types_ResolvedType* t);
 void infer_check_option_predicate_arg(type_env_TypeEnv* env, slop_string op, slop_list_types_SExpr_ptr items, int64_t len, int64_t line, int64_t col);
+void infer_check_unwrap_arg(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 void infer_infer_builtin_args(type_env_TypeEnv* env, types_SExpr* expr);
 void infer_infer_builtin_args_before(type_env_TypeEnv* env, types_SExpr* expr, int64_t end);
 int64_t infer_arena_option_len(type_env_TypeEnv* env, slop_string op, slop_list_types_SExpr_ptr items, int64_t base_len, int64_t line, int64_t col);
@@ -159,6 +177,13 @@ slop_string infer_match_pattern_head(types_SExpr* pattern);
 uint8_t infer_is_wildcard_head(slop_string head);
 uint8_t infer_pattern_item_is_literal(types_SExpr* item);
 uint8_t infer_pattern_is_constrained(types_SExpr* pattern);
+infer_LiteralPatternKind infer_literal_pattern_kind(types_SExpr* item);
+infer_PatternValueClass infer_pattern_value_class(types_ResolvedType* t);
+uint8_t infer_literal_kind_mismatch(infer_LiteralPatternKind lit, infer_PatternValueClass target);
+void infer_check_literal_pattern_item(type_env_TypeEnv* env, types_SExpr* item, types_ResolvedType* value_type, slop_string variant);
+void infer_check_variant_literal_kinds(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, types_SExpr* pattern);
+slop_option_types_SExpr_ptr infer_match_clause_pattern(types_SExpr* clause, int64_t min_items);
+void infer_check_match_literal_kinds(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, slop_list_types_SExpr_ptr items);
 uint8_t infer_string_list_contains(slop_list_string names, slop_string name);
 slop_list_string infer_match_expected_variants(slop_arena* arena, types_ResolvedType* scrutinee_type);
 void infer_check_match_exhaustive(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, slop_list_string covered, uint8_t has_wildcard, int64_t line, int64_t col);

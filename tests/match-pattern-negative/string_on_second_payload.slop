@@ -1,0 +1,17 @@
+;; Each literal is checked against the payload at its own position: here the
+;; first payload is a String and the second, the one matched, is an Int (#150).
+(module main
+  (type Pair (union (kv String Int) (nothing Int)))
+
+  (fn code ((p Pair))
+    (@intent "Match the Int half of a pair against a string literal")
+    (@spec ((Pair) -> Int))
+    (match p
+      ((kv "a" "b") 1)
+      ((kv _ _) 2)
+      ((nothing _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Pair nothing 5))))

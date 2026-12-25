@@ -13,7 +13,7 @@
     transpile-literal transpile-symbol
     ;; Literal pattern helpers, shared with match (which imports this module)
     pattern-is-string-literal literal-pattern-cond pattern-has-literal-payload
-    unsupported-payload-literal
+    unsupported-payload-literal second-catch-all
     transpile-call transpile-binop
     ;; Operator helpers
     is-binop is-unop is-comparison-op
@@ -4553,6 +4553,36 @@
       "a literal pattern in an Option or Result payload is not supported; bind the payload and test it in the body"
       (ctx-sexpr-line pattern) (ctx-sexpr-col pattern)))
 
+  (fn is-catch-all-arm ((arm (Ptr SExpr)))
+    (@intent "Is this match arm's pattern a catch-all, _ or else?")
+    (@spec (((Ptr SExpr)) -> Bool))
+    (@pre {arm != nil})
+    (match (deref arm)
+      ((lst arm-lst)
+        (match (list-get (. arm-lst items) 0)
+          ((some pattern)
+            (let ((tag (get-expr-pattern-tag pattern)))
+              (or (string-eq tag "else") (string-eq tag "_"))))
+          ((none) false)))
+      (else false)))
+
+  (fn second-catch-all ((ctx (Ptr TranspileContext)) (arm (Ptr SExpr)) (has-else Bool))
+    (@intent "Report a catch-all arm that follows another in a switch match; true when it did, so the caller emits nothing for it")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr) Bool) -> Bool))
+    (@pre {ctx != nil})
+    (@pre {arm != nil})
+    ;; A catch-all arm is the `default:` of the switch an enum or union match
+    ;; lowers to, so a second one emitted a second `default:` and cc said
+    ;; "multiple default labels in one switch" (#151). Only the second
+    ;; catch-all is reported: a variant arm after the first is an ordinary
+    ;; `case`, and that builds and matches.
+    (if (and has-else (is-catch-all-arm arm))
+      (do
+        (ctx-add-error-at ctx "a second catch-all arm (_ or else) can never match"
+                          (ctx-sexpr-line arm) (ctx-sexpr-col arm))
+        true)
+      false))
+
   (fn match-has-wildcard-arm ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Does a match have an else or _ arm?")
     (@spec (((Ptr TranspileContext) (List (Ptr SExpr))) -> Bool))
@@ -5295,6 +5325,7 @@
           (result-type (infer-match-result-c-type ctx items))
           (track (match-needs-trap ctx items result-type))
           (mut cases "")
+          (mut has-else false)
           (mut i 2))
       ;; Build switch cases; a break in an arm must leave the loop, not the switch
       (ctx-enter-switch ctx)
@@ -5304,7 +5335,9 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (second-catch-all ctx branch has-else)))
+                    (when (is-catch-all-arm branch) (set! has-else true))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (set! cases (build-enum-case-expr ctx arena cases scrut-c-type pattern branch-items result-type track)))
@@ -5372,6 +5405,7 @@
           (result-type (infer-match-result-c-type ctx items))
           (track (match-needs-trap ctx items result-type))
           (mut cases "")
+          (mut has-else false)
           (mut i 2))
       ;; Build switch cases; a break in an arm must leave the loop, not the switch
       (ctx-enter-switch ctx)
@@ -5381,7 +5415,9 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (second-catch-all ctx branch has-else)))
+                    (when (is-catch-all-arm branch) (set! has-else true))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         ;; This lowerer switches on the tag alone, so a payload

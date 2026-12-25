@@ -25,7 +25,7 @@
   (import strlib (starts-with ends-with char-at))
   (import ctype (to-c-name to-c-type sexpr-to-type-string))
   (import expr (is-simple-primitive-c-type check-if-operands pattern-is-string-literal literal-pattern-cond pattern-has-literal-payload
-                unsupported-payload-literal
+                unsupported-payload-literal second-catch-all
                 transpile-expr transpile-literal infer-expr-c-type infer-expr-slop-type infer-option-inner-slop-type infer-result-ok-slop-type infer-result-err-slop-type c-type-to-option-type-name
                 resolve-type-alias infer-collection-element-slop-type is-set-type is-map-type deref-container-c
                 extract-set-elem-from-slop-type extract-map-key-from-slop-type extract-map-value-from-slop-type
@@ -284,7 +284,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))
@@ -383,7 +384,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))
@@ -491,7 +493,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (second-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))
@@ -557,7 +560,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((pattern-tag (get-pattern-tag pattern)))
@@ -630,7 +634,8 @@
               (match (deref branch)
                 ((lst branch-lst)
                   (let ((branch-items (. branch-lst items)))
-                    (when (>= (list-len branch-items) 2)
+                    (when (and (>= (list-len branch-items) 2)
+                               (not (second-catch-all ctx branch has-else)))
                       (match (list-get branch-items 0)
                         ((some pattern)
                           (let ((tag (get-pattern-tag pattern)))
@@ -745,6 +750,26 @@
   ;; ============================================================
   ;; Else Branch
   ;; ============================================================
+
+  (fn arm-after-catch-all ((ctx (Ptr TranspileContext)) (arm (Ptr SExpr)) (has-else Bool))
+    (@intent "Report an if-chain arm that follows a catch-all arm; true when it did, so the caller emits nothing for it")
+    (@spec (((Ptr TranspileContext) (Ptr SExpr) Bool) -> Bool))
+    (@pre {ctx != nil})
+    (@pre {arm != nil})
+    ;; A catch-all arm closes an if-chain with `{` or `} else {`. The arm after
+    ;; it then emitted `} else if (...) {` or a second `} else {` with no `if`
+    ;; left to attach to, which only cc rejected (#151). The arm is unreachable,
+    ;; so it is reported rather than lowered.
+    ;;
+    ;; This is here and not in the checker because only these statement
+    ;; lowerings fail. A match whose value is used is lowered in expr.slop and
+    ;; builds, as does a switch, where `default:` may come first; the checker
+    ;; cannot tell a statement match from a used one, and rejecting them all
+    ;; would reject programs that build and run.
+    (when has-else
+      (ctx-add-error-at ctx "an arm after a catch-all (_ or else) can never match"
+                        (ctx-sexpr-line arm) (ctx-sexpr-col arm)))
+    has-else)
 
   (fn emit-match-fallthrough-trap ((ctx (Ptr TranspileContext)) (is-return Bool) (has-else Bool))
     (@intent "Trap the path where a return-position match matched none of its arms (#86)")
@@ -1426,14 +1451,20 @@
       (else "/* not a deref */")))
 
   (fn get-field-name-inline ((ctx (Ptr TranspileContext)) (expr (Ptr SExpr)))
-    (@intent "Get name from a symbol expression")
+    (@intent "The C name of a set! field; an error when the field is not a name")
     (@spec (((Ptr TranspileContext) (Ptr SExpr)) -> String))
     (@pre {ctx != nil})
     (@pre {expr != nil})
+    ;; A field that is not a name used to be emitted as /* unknown field */,
+    ;; which left cc to report it (#287)
     (let ((arena (. (deref ctx) arena)))
       (match (deref expr)
         ((sym sym) (to-c-name arena (. sym name)))
-        (else "/* unknown field */"))))
+        (else
+          (do
+            (ctx-add-error-at ctx "set!: the field of (set! target field value) must be a field name; assign a variable with (set! x value), without a type"
+                              (ctx-sexpr-line expr) (ctx-sexpr-col expr))
+            "0")))))
 
   (fn emit-inline-when ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))))
     (@intent "Emit inline when statement")
@@ -2167,7 +2198,8 @@
             (match (deref branch)
               ((lst branch-lst)
                 (let ((branch-items (. branch-lst items)))
-                  (when (>= (list-len branch-items) 2)
+                  (when (and (>= (list-len branch-items) 2)
+                             (not (arm-after-catch-all ctx branch has-else)))
                     (match (list-get branch-items 0)
                       ((some pattern)
                         (let ((tag (get-pattern-tag pattern)))

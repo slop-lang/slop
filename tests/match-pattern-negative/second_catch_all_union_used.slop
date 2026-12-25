@@ -1,0 +1,19 @@
+;; The used-value lowering of a union match, with a variant arm between the
+;; two catch-alls: that arm is fine, the second catch-all is the error (#151).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn code ((t Tok))
+    (@intent "Two catch-all arms in a used-value switch on a union tag")
+    (@spec ((Tok) -> Int))
+    (let ((hit (match t
+                 ((num n) n)
+                 (_ 3)
+                 ((word w) 2)
+                 (_ 4))))
+      (+ hit 0)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code (union-new Tok num 0))))

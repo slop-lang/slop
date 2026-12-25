@@ -1,0 +1,17 @@
+;; A second catch-all is an arm after a catch-all too: it emitted a second
+;; `} else {`. Here the match is a statement, not the function's value (#151).
+(module main
+  (fn code ((n Int))
+    (@intent "Two catch-all arms")
+    (@spec ((Int) -> Int))
+    (let ((mut out 0))
+      (match n
+        (1 (set! out 1))
+        (_ (set! out 2))
+        (else (set! out 3)))
+      out))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (- (code 1) 1)))

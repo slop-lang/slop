@@ -1,0 +1,16 @@
+;; Quoted enum arms lower to the same if-chain as literals (#151).
+(module main
+  (type Paint (enum red green blue))
+
+  (fn code ((p Paint))
+    (@intent "An enum arm after the wildcard")
+    (@spec ((Paint) -> Int))
+    (match p
+      ('red 1)
+      (_ 0)
+      ('blue 2)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (code 'green)))

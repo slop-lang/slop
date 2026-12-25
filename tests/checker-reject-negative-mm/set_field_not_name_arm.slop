@@ -1,0 +1,15 @@
+(module main
+  (@intent "Multi-module: the transpiler reports a set! whose field is not a name, in a match arm (#287)")
+  (import helper (one))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (let ((mut x (Option Int) (some (one)))
+          (o (some 2)))
+      (match o
+        ((some v) (set! x (Option Int) none))
+        ((none) (do)))
+      (match x
+        ((some v) v)
+        ((none) 0)))))

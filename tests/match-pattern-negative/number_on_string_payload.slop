@@ -1,0 +1,17 @@
+;; A numeric literal pattern lowers to ==, which C does not have for a
+;; slop_string. On a String payload only cc rejected it (#150).
+(module main
+  (type Tok (union (word String) (num Int)))
+
+  (fn kind ((t Tok))
+    (@intent "Classify a token, with a numeric literal on the String payload")
+    (@spec ((Tok) -> Int))
+    (match t
+      ((word 0) 1)
+      ((word _) 2)
+      ((num _) 3)))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (kind (union-new Tok num 5))))
