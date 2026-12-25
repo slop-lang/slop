@@ -191,9 +191,9 @@ class TestTypeContext:
     def test_param_names_with_modes(self):
         assert _extract_param_names('((in a Int) (mut b (List Int)) (c String))') == ['a', 'b', 'c']
 
-    def test_params_for_checker_drops_modes(self):
-        assert _params_for_checker('((in a Int) (mut b (List Int)) (c String))') == \
-            '((a Int) (b (List Int)) (c String))'
+    def test_params_for_checker_keeps_modes(self):
+        params = '((in a Int) (mut b (List Int)) (c String))'
+        assert _params_for_checker(params) == params
 
 
 @needs_native

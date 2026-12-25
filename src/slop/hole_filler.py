@@ -1349,16 +1349,13 @@ def _context_to_temp_file(type_defs: list) -> Optional[str]:
 
 
 def _params_for_checker(params: str) -> str:
-    """Rewrite a parameter list as the (name Type) pairs `check --params` reads.
+    """Return the parameter list unchanged for `check --params`.
 
-    The expression checker binds the first two elements of each param, so a
-    mode param (mut n Int) bound a variable named mut of type n, and the hole
-    then failed with "Unknown type: n".
+    The native checker understands parameter modes such as (mut n Int), so
+    the modes must be kept; rewriting each param as (name Type) dropped them
+    and made (set! n ...) on a mut param fail as a read-only assignment.
     """
-    pairs = _parse_params(params)
-    if not pairs:
-        return params
-    return '(' + ' '.join(f'({name} {type_expr})' for name, type_expr in pairs) + ')'
+    return params
 
 
 def _try_native_checker(
