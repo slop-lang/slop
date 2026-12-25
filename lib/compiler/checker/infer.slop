@@ -414,6 +414,32 @@
         ;; Other types — return as-is
         (else t))))
 
+  (fn check-generic-pointer-arg ((env (Ptr TypeEnv)) (sig (Ptr FnSignature)) (arg-idx Int)
+                                  (formal (Ptr ResolvedType)) (actual (Ptr ResolvedType))
+                                  (line Int) (col Int))
+    (@intent "Reject a value passed for a pointer parameter of a generic function")
+    (@spec (((Ptr TypeEnv) (Ptr FnSignature) Int (Ptr ResolvedType) (Ptr ResolvedType) Int Int) -> Unit))
+    (@pre (!= env nil))
+    (@pre (!= sig nil))
+    (@pre (!= formal nil))
+    (@pre (!= actual nil))
+    ;; Generic calls unify argument types into bindings but never check them
+    ;; against the formals, so (recv ch) with ch a (Chan Int) passed the
+    ;; checker and failed in cc: recv takes (Ptr (Chan T)). Only a pointer
+    ;; formal is checked here, against a non-pointer argument, with the same
+    ;; rule a non-generic call applies (types-incompatible).
+    (let ((arena (env-arena env))
+          (expected (resolve-alias-chain formal))
+          (got (resolve-alias-chain actual)))
+      (when (and (== (. (deref expected) kind) 'rk-ptr)
+                 (!= (. (deref got) kind) 'rk-ptr)
+                 (types-incompatible expected got))
+        (let ((msg (string-build arena (list String "argument " (int-to-string arena (+ arg-idx 1))
+                                             " to '" (. (deref sig) name)
+                                             "': expected " (type-display-name arena expected got)
+                                             ", got " (type-display-name arena got expected)))))
+          (env-add-error env msg line col)))))
+
   (fn infer-generic-call ((env (Ptr TypeEnv)) (sig (Ptr FnSignature)) (expr (Ptr SExpr))
                             (line Int) (col Int))
     (@intent "Infer return type for a generic function call by unifying type params")
@@ -447,6 +473,7 @@
                     (match (list-get params i)
                       ((some param-info)
                         (let ((formal-type (. param-info param-type)))
+                          (check-generic-pointer-arg env sig i formal-type actual-type line col)
                           ;; T binds to the argument's type, not to its interval:
                           ;; (first-or xs 5) is not exactly 5 (#265)
                           (unify-types arena formal-type (strip-value-range env actual-type)
