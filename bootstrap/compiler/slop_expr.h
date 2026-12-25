@@ -140,6 +140,7 @@ uint8_t expr_check_c_mutation(context_TranspileContext* ctx, types_SExpr* target
 uint8_t expr_check_set_target_c(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items, int64_t len);
 uint8_t expr_is_pointer_expr(context_TranspileContext* ctx, types_SExpr* expr);
 slop_string expr_extract_sizeof_type(context_TranspileContext* ctx, types_SExpr* expr);
+slop_string expr_transpile_bit_not(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items);
 slop_string expr_transpile_expr(context_TranspileContext* ctx, types_SExpr* expr);
 slop_string expr_transpile_list_expr(context_TranspileContext* ctx, slop_list_types_SExpr_ptr items);
 slop_string expr_transpile_fn_call(context_TranspileContext* ctx, slop_string fn_name, slop_list_types_SExpr_ptr items);

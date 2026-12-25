@@ -57,13 +57,13 @@ class TestValidExpressionForms:
 
     @pytest.mark.parametrize("form", ['set', 'list', 'union-new', 'record-new', 'when',
                                       'sizeof', 'addr', 'fn', '?', 'is-some', 'is-none',
-                                      'list-set', '&', '|', '^', '<<', '>>'])
+                                      'list-set', '&', '|', '^', '<<', '>>', 'bit-not'])
     def test_implemented_forms_present(self, form):
         assert form in VALID_EXPRESSION_FORMS
 
     @pytest.mark.parametrize("form", ['map', 'put', 'try', 'array', 'let*',
                                       'is-ok', 'is-error', 'string-slice', 'string-split',
-                                      'bit-and', 'bit-or', 'bit-xor', 'bit-not'])
+                                      'bit-and', 'bit-or', 'bit-xor'])
     def test_unimplemented_forms_absent(self, form):
         assert form not in VALID_EXPRESSION_FORMS
 

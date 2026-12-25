@@ -924,6 +924,7 @@ reserved.
 (sizeof T) -> U64
 (quote x) / 'x                           ; quoted symbol (enum value)
 (& a b) (| a b) (^ a b) (<< a n) (>> a n)   ; bitwise
+(bit-not a)                              ; bitwise NOT
 
 ### Threads (import thread)
 (import thread (chan chan-buffered chan-close send recv try-recv spawn join))
@@ -1064,7 +1065,7 @@ expr.field                               ; Shorthand
 (+ - * / %)                              ; Arithmetic
 (== != < <= > >=)                        ; Comparison: exactly two operands
 (and or not)                             ; Boolean
-(& a b) (| a b) (^ a b) (<< a n) (>> a n) ; Bitwise; for NOT use (^ a -1)
+(& a b) (| a b) (^ a b) (<< a n) (>> a n) ; Bitwise; NOT is (bit-not a)
 (min a b) (max a b)                      ; Min/max
 ; Chain comparisons with and: (and (< a b) (< b c)); (< a b c) is an error.
 
@@ -1173,7 +1174,7 @@ These DO NOT exist in SLOP - use the alternatives:
 | `(if c a b d)` | `(if c (do a b) d)` -- at most three operands |
 | `(< a b c)` | `(and (< a b) (< b c))` |
 | `3.14f`, `1.` | `3.14`, `1.0` |
-| `~x` | `(^ x -1)` -- there is no ~ |
+| `~x` | `(bit-not x)` -- there is no ~ |
 | `(is-ok r)`, `(unwrap result)` | `(match r ((ok v) ...) ((error e) ...))` |
 | `(put r f v)` | `(let ((mut c r)) (set! c f v) c)` |
 | `(try e (catch ...))` | `match` on the Result, or `(? e)` |

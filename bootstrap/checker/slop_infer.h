@@ -123,6 +123,7 @@ types_ResolvedType* infer_infer_special_form(type_env_TypeEnv* env, types_SExpr*
 void infer_check_fn_call_args(type_env_TypeEnv* env, types_FnSignature* sig, types_SExpr* expr, int64_t line, int64_t col);
 void infer_check_single_arg(type_env_TypeEnv* env, types_FnSignature* sig, types_SExpr* expr, int64_t arg_idx, int64_t line, int64_t col);
 slop_option_types_ResolvedType_ptr infer_env_lookup_callable(type_env_TypeEnv* env, slop_string name);
+uint8_t infer_env_has_local_or_constant(type_env_TypeEnv* env, slop_string name);
 uint8_t infer_types_incompatible(types_ResolvedType* expected, types_ResolvedType* actual);
 uint8_t infer_is_integer_like(types_ResolvedType* t);
 void infer_report_operand_mismatch(type_env_TypeEnv* env, slop_string op, slop_string what, slop_string expected, slop_string actual, int64_t line, int64_t col);
@@ -131,6 +132,7 @@ int64_t infer_float_rank(slop_string name);
 types_ResolvedType* infer_arith_base_type(types_ResolvedType* t);
 infer_ArithClass infer_arith_operand_class(types_ResolvedType* t);
 uint8_t infer_is_bitwise_op(slop_string op);
+types_ResolvedType* infer_infer_bit_not_expr(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 types_ResolvedType* infer_list_elem_type_arg(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t idx);
 void infer_check_list_literal_type(type_env_TypeEnv* env, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_arith_expr(type_env_TypeEnv* env, slop_string op, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
@@ -170,6 +172,7 @@ int64_t infer_arena_option_len(type_env_TypeEnv* env, slop_string op, slop_list_
 int64_t infer_literal_arena_option_at(type_env_TypeEnv* env, slop_string op, slop_list_types_SExpr_ptr items, int64_t line, int64_t col);
 void infer_infer_body_exprs(type_env_TypeEnv* env, types_SExpr* expr, int64_t start_idx);
 types_ResolvedType* infer_infer_field_access(type_env_TypeEnv* env, types_SExpr* expr, types_SExprList lst, int64_t line, int64_t col);
+slop_option_types_ResolvedType_ptr infer_bytes_field_type(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name);
 types_ResolvedType* infer_check_field_exists(type_env_TypeEnv* env, types_ResolvedType* obj_type, slop_string field_name, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_cond_expr(type_env_TypeEnv* env, types_SExpr* expr, types_SExprList lst);
 void infer_bind_match_pattern(type_env_TypeEnv* env, types_ResolvedType* scrutinee_type, types_SExpr* pattern);

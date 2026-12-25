@@ -1,0 +1,11 @@
+;; An Int parameter named bit-not hides the builtin.
+(module main
+  (fn call-it ((bit-not Int))
+    (@intent "Call an Int parameter")
+    (@spec ((Int) -> Int))
+    (bit-not 1))
+
+  (fn main ()
+    (@intent "Entry point")
+    (@spec (() -> Int))
+    (call-it 1)))

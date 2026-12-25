@@ -1,0 +1,91 @@
+;; Bytes has the fields len, cap and data (#392). The checker knew String's
+;; len and data but not these, so (. b len) on a Bytes was "Cannot access field
+;; 'len' on non-record type 'Bytes'" wherever the access was checked: on a
+;; parameter, a let binding, or the payload of a Result or Option match. Only an
+;; access inside a cast, whose operand is not reported on, got through.
+
+(module main
+  (fn param-len ((b Bytes))
+    (@intent "A field of a Bytes parameter")
+    (@spec ((Bytes) -> Int))
+    (. b len))
+
+  (fn result-len ((r (Result Bytes Int)))
+    (@intent "A field of a Bytes bound from a Result payload")
+    (@spec (((Result Bytes Int)) -> Int))
+    (match r
+      ((ok b) (. b len))
+      ((error e) e)))
+
+  (fn option-cap ((o (Option Bytes)))
+    (@intent "A field of a Bytes bound from an Option payload")
+    (@spec (((Option Bytes)) -> Int))
+    (match o
+      ((some b) (. b cap))
+      ((none) -1)))
+
+  (fn first-byte ((b Bytes))
+    (@intent "data is a (Ptr U8), so it indexes to a byte")
+    (@spec ((Bytes) -> Int))
+    (if (> (. b len) 0)
+      (cast Int (@ (. b data) 0))
+      -1))
+
+  (fn spare ((b Bytes))
+    (@intent "Fields of a let-bound Bytes, used as integers")
+    (@spec ((Bytes) -> Int))
+    (let ((c b))
+      (- (. c cap) (. c len))))
+
+  (fn string-result-len ((r (Result String Int)))
+    (@intent "String's fields from a payload, which already worked")
+    (@spec (((Result String Int)) -> Int))
+    (match r
+      ((ok s) (. s len))
+      ((error e) e)))
+
+  (fn string-option-len ((o (Option String)))
+    (@intent "String's fields from an Option payload, which already worked")
+    (@spec (((Option String)) -> Int))
+    (match o
+      ((some s) (. s len))
+      ((none) -1)))
+
+  (fn hello ()
+    (@intent "Five bytes in a buffer of eight")
+    (@spec (() -> Bytes))
+    (Bytes (cast (Ptr U8) "hello") 5 8))
+
+  (fn read ((fail Bool))
+    (@intent "A Result whose payload is a Bytes, as file-read gives")
+    (@spec ((Bool) -> (Result Bytes Int)))
+    (if fail
+      (error 42)
+      (ok (hello))))
+
+  (fn word ()
+    (@intent "A Result whose payload is a String")
+    (@spec (() -> (Result String Int)))
+    (ok "four"))
+
+  (fn expect ((got Int) (want Int))
+    (@intent "1 for a wrong answer, 0 for a right one")
+    (@spec ((Int Int) -> Int))
+    (if (== got want) 0 1))
+
+  (fn main ()
+    (@intent "Count the wrong answers")
+    (@spec (() -> Int))
+    (let ((b (hello))
+          (empty (Bytes (cast (Ptr U8) "") 0 0)))
+      (+ (expect (param-len b) 5)
+         (expect (result-len (read false)) 5)
+         (expect (result-len (read true)) 42)
+         (expect (option-cap (some b)) 8)
+         (expect (option-cap (none)) -1)
+         (expect (first-byte b) 104)
+         (expect (first-byte empty) -1)
+         (expect (spare b) 3)
+         (expect (string-result-len (word)) 4)
+         (expect (string-option-len (some "sixsix")) 6)
+         (expect (string-option-len (none)) -1)))))

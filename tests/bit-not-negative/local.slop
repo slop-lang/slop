@@ -1,0 +1,8 @@
+;; A let binding named bit-not that is not something to call hides the
+;; builtin, so calling it is the error it was before bit-not existed.
+(module main
+  (fn main ()
+    (@intent "Call an Int")
+    (@spec (() -> Int))
+    (let ((bit-not 7))
+      (+ bit-not (bit-not 1)))))

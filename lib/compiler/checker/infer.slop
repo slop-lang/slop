@@ -1837,6 +1837,16 @@
                                 (do (infer-builtin-args env expr)
                                     (env-get-unknown-type env)))
                               ((none)
+                                ;; (bit-not x), asked last of all: 0.5.3 knew
+                                ;; no such builtin, so a function, type or
+                                ;; local of the name was a program's own and
+                                ;; still is (#308). A local or constant that
+                                ;; cannot be called hides it as well: the
+                                ;; transpiler calls whatever has the name, so
+                                ;; that call stays the error it was.
+                                (if (and (string-eq op "bit-not")
+                                         (not (env-has-local-or-constant env op)))
+                                  (infer-bit-not-expr env items line col)
                                 ;; Check if it looks like a builtin (set-, map-, list-, etc.)
                                 (if (or (starts-with op "set-")
                                         (or (starts-with op "map-")
@@ -1873,7 +1883,7 @@
                                                 ((none) (do))))
                                             ((none) (do))))
                                         (infer-builtin-args env expr)
-                                        (env-get-unknown-type env)))))))))))))))))))
+                                        (env-get-unknown-type env))))))))))))))))))))
 
   (fn check-fn-call-args ((env (Ptr TypeEnv)) (sig (Ptr FnSignature)) (expr (Ptr SExpr))
                            (line Int) (col Int))
@@ -1987,6 +1997,20 @@
           (some var-type)
           (none)))
       ((none) (none))))
+
+  (fn env-has-local-or-constant ((env (Ptr TypeEnv)) (name String))
+    (@intent "Whether a local or a constant of this name is in scope, callable or not")
+    (@spec (((Ptr TypeEnv) String) -> Bool))
+    (@pre (!= env nil))
+    ;; What the transpiler asks before it gives a called name a meaning of its
+    ;; own: it has one table for parameters, let bindings and constants, and a
+    ;; call of any of them is emitted as a call of that C name.
+    (match (env-lookup-var env name)
+      ((some _) true)
+      ((none)
+        (match (env-lookup-constant env name)
+          ((some _) true)
+          ((none) false)))))
 
   (fn types-incompatible ((expected (Ptr ResolvedType)) (actual (Ptr ResolvedType)))
     (@intent "Whether these two types are definitely wrong together")
@@ -2159,6 +2183,15 @@
         (string-eq op "&") (string-eq op "|") (string-eq op "^")
         (string-eq op "bit-and") (string-eq op "bit-or") (string-eq op "bit-xor")))
 
+  (fn infer-bit-not-expr ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (line Int) (col Int))
+    (@intent "Check (bit-not x): exactly one integer operand, Int result")
+    (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int Int) -> (Ptr ResolvedType)))
+    (@pre (!= env nil))
+    ;; The operand is checked as the binary bitwise operators' are, so a Float
+    ;; or a String is reported here and not by cc.
+    (check-builtin-args env "bit-not" 1 (- (list-len items) 1) line col)
+    (infer-arith-expr env "bit-not" items line col))
+
   (fn list-elem-type-arg ((env (Ptr TypeEnv)) (items (List (Ptr SExpr))) (idx Int))
     (@intent "The element type named at items[idx] of a list form, (list T ...) or (list-new arena T); nil when absent or unknown")
     (@spec (((Ptr TypeEnv) (List (Ptr SExpr)) Int) -> (Ptr ResolvedType)))
@@ -2209,7 +2242,7 @@
     ;; operand's bounds, or unbounded, combined left to right. / and % carry
     ;; none.
     (let ((arena (env-arena env))
-          (int-only (or (string-eq op "%") (is-bitwise-op op)))
+          (int-only (or (string-eq op "%") (string-eq op "bit-not") (is-bitwise-op op)))
           (len (list-len items))
           (mut result (env-get-int-type env))
           (mut acc (range-bounds-unbounded))
@@ -3093,6 +3126,31 @@
                     ;; Non-symbol field - return unit
                     (_ (env-get-unit-type env)))))))))))
 
+  (fn bytes-field-type ((env (Ptr TypeEnv)) (obj-type (Ptr ResolvedType)) (field-name String))
+    (@intent "The type of a field of the builtin Bytes; none for any other type or field")
+    (@spec (((Ptr TypeEnv) (Ptr ResolvedType) String) -> (Option (Ptr ResolvedType))))
+    (@pre (!= env nil))
+    (@pre (!= obj-type nil))
+    ;; Bytes is the runtime's slop_bytes, { data: (Ptr U8), len, cap } in
+    ;; spec/LANGUAGE.md, and not a record the checker holds, so its fields are
+    ;; named here, as String's are in check-field-exists. Without them every
+    ;; checked (. b len) was an error; the ones in lib/std only passed because
+    ;; they sit inside a cast, whose operand is not reported on.
+    ;; A type a module defines under the name Bytes is that module's own: the
+    ;; builtin is the rk-primitive with no module.
+    (if (and (string-eq (. (deref obj-type) name) "Bytes")
+             (== (. (deref obj-type) kind) 'rk-primitive)
+             (match (. (deref obj-type) module-name)
+               ((some _) false)
+               ((none) true)))
+      (cond
+        ((or (string-eq field-name "len") (string-eq field-name "cap"))
+          (some (env-get-int-type env)))
+        ((string-eq field-name "data")
+          (some (env-make-ptr-type env (resolve-simple-type env "U8"))))
+        (else (none)))
+      (none)))
+
   (fn check-field-exists ((env (Ptr TypeEnv)) (obj-type (Ptr ResolvedType))
                            (field-name String) (line Int) (col Int))
     (@intent "Check if field exists on type, emit error if not")
@@ -3133,6 +3191,11 @@
               ((string-eq field-name "data") (env-get-int-type env))  ;; char* as int for pointer
               ((string-eq field-name "len") (env-get-int-type env))
               (else (env-get-unknown-type env)))
+            ;; Bytes's own len, cap and data; any other field of it is the
+            ;; error below (#392)
+            (match (bytes-field-type env obj-type field-name)
+              ((some bytes-field) bytes-field)
+              ((none)
             ;; Allow Unknown type field access
             (if (string-eq type-name "Unknown")
               (env-get-unknown-type env)
@@ -3152,7 +3215,7 @@
                                  (string-concat arena "' on non-record type '"
                                    (string-concat arena type-name "'"))))))
                     (env-add-error env msg line col)
-                    (env-get-unknown-type env)))))))))))
+                    (env-get-unknown-type env)))))))))))))
 
   (fn infer-cond-expr ((env (Ptr TypeEnv)) (expr (Ptr SExpr)) (lst SExprList))
     (@intent "Infer type of cond expression, checking branch types")

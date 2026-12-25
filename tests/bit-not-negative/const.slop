@@ -1,0 +1,8 @@
+;; A constant named bit-not hides the builtin.
+(module main
+  (const bit-not Int 7)
+
+  (fn main ()
+    (@intent "Call a constant")
+    (@spec (() -> Int))
+    (+ bit-not (bit-not 1))))
