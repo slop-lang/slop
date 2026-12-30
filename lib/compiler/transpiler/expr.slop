@@ -3873,12 +3873,26 @@
                   (ctx-add-error-at ctx "spawn: missing function argument" (ctx-list-first-line items) (ctx-list-first-col items))
                   "NULL")))))
         ;; The other ways to start a thread take a closure too (#193)
-        ((and (or (string-eq fn-name "spawn-closure") (ends-with fn-name ":spawn-closure")
-                  (string-eq fn-name "spawn-with-chan") (ends-with fn-name ":spawn-with-chan"))
+        ((and (or (string-eq fn-name "spawn-closure") (ends-with fn-name ":spawn-closure"))
               (call-means-std ctx fn-name "thread"))
           (do
             (check-thread-captures ctx fn-name items)
             (transpile-regular-fn-call ctx fn-name items)))
+        ;; spawn-with-chan (#461): a capturing lambda's env must reach the
+        ;; thread along with the channel, so it gets its own lowering. Any other
+        ;; argument is a plain call.
+        ((and (or (string-eq fn-name "spawn-with-chan") (ends-with fn-name ":spawn-with-chan"))
+              (call-means-std ctx fn-name "thread"))
+          (do
+            (check-thread-captures ctx fn-name items)
+            (match (list-get items 2)
+              ((some fn-expr)
+                (if (is-capturing-lambda fn-expr)
+                  (if (lambda-has-captures ctx fn-expr)
+                    (transpile-spawn-with-chan-closure ctx items fn-expr)
+                    (transpile-regular-fn-call ctx fn-name items))
+                  (transpile-regular-fn-call ctx fn-name items)))
+              ((none) (transpile-regular-fn-call ctx fn-name items)))))
         ;; chan-buffered: (chan-buffered Type arena capacity) -> thread_chan_buffered(arena, capacity)
         ((or (string-eq fn-name "chan-buffered") (ends-with fn-name ":chan-buffered"))
           (if (< len 4)
@@ -8990,6 +9004,64 @@
           (do
             (ctx-add-error-at ctx "spawn: missing arena argument" (ctx-list-first-line items) (ctx-list-first-col items))
             "NULL")))))
+
+  (fn transpile-spawn-with-chan-closure ((ctx (Ptr TranspileContext)) (items (List (Ptr SExpr))) (fn-expr (Ptr SExpr)))
+    (@intent "Transpile spawn-with-chan of a capturing lambda - the thread calls the lambda as func(env, chan) (#461)")
+    (@spec (((Ptr TranspileContext) (List (Ptr SExpr)) (Ptr SExpr)) -> String))
+    (@pre {ctx != nil})
+    (@pre {fn-expr != nil})
+    (match (list-get items 1)
+      ((some arena-expr)
+        (match (list-get items 3)
+          ((some ch-expr)
+            (let ((arena-c (transpile-expr ctx arena-expr))
+                  (ch-c (transpile-expr ctx ch-expr))
+                  (closure-c (do
+                               (ctx-set-closure-arena ctx "_spawn_a")
+                               (let ((c (transpile-expr ctx fn-expr)))
+                                 (ctx-set-closure-arena ctx "")
+                                 c))))
+              (emit-spawn-with-chan-env-header ctx)
+              ;; The state has the layout of ThreadWithChan (func, chan, env,
+              ;; id, result, done), with the closure's env kept in env.
+              (ctx-str5 ctx
+                (ctx-str3 ctx "({ slop_arena* _spawn_a = (" arena-c "); slop_closure_t _spawn_cl = ")
+                closure-c
+                "; slop_spawn_chan_env* _spawn_th = slop_arena_alloc(_spawn_a, sizeof(slop_spawn_chan_env)); *_spawn_th = (slop_spawn_chan_env){ .func = _spawn_cl.fn, .chan = (void*)("
+                ch-c
+                "), .env = _spawn_cl.env, .done = false }; slop_thread_start(&_spawn_th->id, (void*)slop_spawn_chan_env_entry, (void*)_spawn_th); (void*)_spawn_th; })")))
+          ((none)
+            (do
+              (ctx-add-error-at ctx "spawn-with-chan: missing channel argument" (ctx-list-first-line items) (ctx-list-first-col items))
+              "NULL"))))
+      ((none)
+        (do
+          (ctx-add-error-at ctx "spawn-with-chan: missing arena argument" (ctx-list-first-line items) (ctx-list-first-col items))
+          "NULL"))))
+
+  (fn emit-spawn-with-chan-env-header ((ctx (Ptr TranspileContext)))
+    (@intent "Emit the thread state and trampoline used by spawn-with-chan of a capturing lambda")
+    (@spec (((Ptr TranspileContext)) -> Unit))
+    (@pre {ctx != nil})
+    (ctx-emit-header ctx "#ifndef SLOP_SPAWN_WITH_CHAN_ENV_DEFINED")
+    (ctx-emit-header ctx "#define SLOP_SPAWN_WITH_CHAN_ENV_DEFINED")
+    (ctx-emit-header ctx "/* spawn-with-chan of a capturing lambda; same layout as ThreadWithChan */")
+    (ctx-emit-header ctx "typedef struct slop_spawn_chan_env {")
+    (ctx-emit-header ctx "    void* func;")
+    (ctx-emit-header ctx "    void* chan;")
+    (ctx-emit-header ctx "    void* env;")
+    (ctx-emit-header ctx "    slop_thread_t id;")
+    (ctx-emit-header ctx "    int64_t result;")
+    (ctx-emit-header ctx "    bool done;")
+    (ctx-emit-header ctx "} slop_spawn_chan_env;")
+    (ctx-emit-header ctx "static inline void* slop_spawn_chan_env_entry(void* arg) {")
+    (ctx-emit-header ctx "    slop_spawn_chan_env* s = (slop_spawn_chan_env*)arg;")
+    (ctx-emit-header ctx "    s->result = ((int64_t (*)(void*, void*))s->func)(s->env, s->chan);")
+    (ctx-emit-header ctx "    s->done = true;")
+    (ctx-emit-header ctx "    return NULL;")
+    (ctx-emit-header ctx "}")
+    (ctx-emit-header ctx "#endif")
+    (ctx-emit-header ctx ""))
 
   (fn lambda-has-captures ((ctx (Ptr TranspileContext)) (fn-expr (Ptr SExpr)))
     (@intent "Check if lambda expression has free variables that need capturing")
