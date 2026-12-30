@@ -905,7 +905,11 @@
     (let ((items (. lst items))
           (len (list-len items)))
       (if (== len 0)
-        (env-get-unit-type env)
+        ;; () is not a value. The Unit value is `unit`. An empty list is never
+        ;; a Unit, so it is reported here and not left for the transpiler (#457).
+        (do (env-add-error env "() is not a value; write unit for the Unit value"
+                           (sexpr-line expr) (sexpr-col expr))
+            (env-get-unit-type env))
         (match (list-get items 0)
           ((none) (env-get-unit-type env))
           ((some head)

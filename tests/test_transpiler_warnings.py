@@ -760,3 +760,43 @@ class TestContainerTypeAliases:
         # comparing MutA with MutB alternates between the two pairs and neither
         # side is ever its own element.
         assert "to 'test-container-alias-mismatch:mut-size'" in combined, combined
+
+
+class TestEmptyListExpression:
+    """() in expression position is a checker error that points at unit (#457).
+
+    The checker used to type an empty list as Unit and let it through, and the
+    transpiler then failed with "empty list" at the wrong place (or 0:0). The
+    Unit value is `unit`, so the checker names it at the form itself.
+    """
+
+    def test_empty_list_expression_is_a_checker_error(self, tmp_path):
+        source = tmp_path / "empty_list_expr.slop"
+        source.write_text(
+            "(module u\n"
+            "  (fn main ()\n"
+            '    (@intent "count")\n'
+            "    (@spec (() -> Int))\n"
+            "    (let ((mut n 0))\n"
+            "      (if (== n 0) (set! n 1) ())\n"
+            "      n)))\n"
+            "(module v\n"
+            "  (fn zero ()\n"
+            '    (@intent "zero")\n'
+            "    (@spec (() -> Int))\n"
+            "    (let ((x ())) 0)))\n"
+        )
+        result = subprocess.run(
+            ["uv", "run", "slop", "check", str(source)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        combined = result.stdout + result.stderr
+
+        assert "() is not a value; write unit for the Unit value" in combined, combined
+        # Both occurrences are reported, each at its own position.
+        assert combined.count("() is not a value") == 2, combined
+        assert re.search(r"empty_list_expr\.slop:6:\d+: error:", combined), combined
+        assert re.search(r"empty_list_expr\.slop:12:\d+: error:", combined), combined
+        assert "empty list" not in combined, combined
