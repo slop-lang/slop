@@ -18,6 +18,7 @@ uint8_t infer_has_type_params(types_FnSignature* sig);
 slop_option_types_ResolvedType_ptr infer_find_binding(slop_list_string bind_names, slop_list_types_ResolvedType_ptr bind_types, slop_string name);
 void infer_unify_types(slop_arena* arena, types_ResolvedType* formal, types_ResolvedType* actual, slop_list_string* bind_names, slop_list_types_ResolvedType_ptr* bind_types);
 types_ResolvedType* infer_substitute_type_vars(slop_arena* arena, types_ResolvedType* t, slop_list_string bind_names, slop_list_types_ResolvedType_ptr bind_types);
+void infer_check_generic_pointer_arg(type_env_TypeEnv* env, types_FnSignature* sig, int64_t arg_idx, types_ResolvedType* formal, types_ResolvedType* actual, int64_t line, int64_t col);
 types_ResolvedType* infer_infer_generic_call(type_env_TypeEnv* env, types_FnSignature* sig, types_SExpr* expr, int64_t line, int64_t col);
 uint8_t infer_is_unwrappable_container(types_ResolvedType* t);
 uint8_t infer_container_inners_equal(types_ResolvedType* a, types_ResolvedType* b);
@@ -560,6 +561,24 @@ types_ResolvedType* infer_substitute_type_vars(slop_arena* arena, types_Resolved
     }
 }
 
+void infer_check_generic_pointer_arg(type_env_TypeEnv* env, types_FnSignature* sig, int64_t arg_idx, types_ResolvedType* formal, types_ResolvedType* actual, int64_t line, int64_t col) {
+    SLOP_PRE(((env != NULL)), "(!= env nil)");
+    SLOP_PRE(((sig != NULL)), "(!= sig nil)");
+    SLOP_PRE(((formal != NULL)), "(!= formal nil)");
+    SLOP_PRE(((actual != NULL)), "(!= actual nil)");
+    {
+        __auto_type arena = type_env_env_arena(env);
+        __auto_type expected = infer_resolve_alias_chain(formal);
+        __auto_type got = infer_resolve_alias_chain(actual);
+        if ((((*expected).kind == types_ResolvedTypeKind_rk_ptr)) && (((*got).kind != types_ResolvedTypeKind_rk_ptr)) && (infer_types_incompatible(expected, got))) {
+            {
+                __auto_type msg = std_strlib_string_build(arena, ({ slop_list_string _ll = (slop_list_string){ .data = (slop_string*)slop_arena_alloc(arena, 8 * sizeof(slop_string)), .len = 8, .cap = 8, .arena = arena }; _ll.data[0] = SLOP_STR("argument "); _ll.data[1] = int_to_string(arena, (arg_idx + 1)); _ll.data[2] = SLOP_STR(" to '"); _ll.data[3] = (*sig).name; _ll.data[4] = SLOP_STR("': expected "); _ll.data[5] = infer_type_display_name(arena, expected, got); _ll.data[6] = SLOP_STR(", got "); _ll.data[7] = infer_type_display_name(arena, got, expected); _ll; }));
+                type_env_env_add_error(env, msg, line, col);
+            }
+        }
+    }
+}
+
 types_ResolvedType* infer_infer_generic_call(type_env_TypeEnv* env, types_FnSignature* sig, types_SExpr* expr, int64_t line, int64_t col) {
     SLOP_PRE(((env != NULL)), "(!= env nil)");
     SLOP_PRE(((sig != NULL)), "(!= sig nil)");
@@ -592,6 +611,7 @@ types_ResolvedType* infer_infer_generic_call(type_env_TypeEnv* env, types_FnSign
                                     __auto_type param_info = _mv_315.value;
                                     {
                                         __auto_type formal_type = param_info.param_type;
+                                        infer_check_generic_pointer_arg(env, sig, i, formal_type, actual_type, line, col);
                                         infer_unify_types(arena, formal_type, infer_strip_value_range(env, actual_type), (&bind_names), (&bind_types));
                                     }
                                 } else if (!_mv_315.has_value) {
@@ -3063,7 +3083,7 @@ infer_MutPath infer_mutation_path(type_env_TypeEnv* env, types_SExpr* expr) {
                             {
                                 __auto_type arena = type_env_env_arena(env);
                                 __auto_type prefix = std_strlib_substring(arena, name, 0, idx);
-                                __auto_type field = std_strlib_substring(arena, name, (idx + 1), SLOP_RANGE(int64_t, (string_len(name) - (idx + 1)), 1, 0, 0, 0, "(Int 0 ..) at infer.slop:2735:66"));
+                                __auto_type field = std_strlib_substring(arena, name, (idx + 1), SLOP_RANGE(int64_t, (string_len(name) - (idx + 1)), 1, 0, 0, 0, "(Int 0 ..) at infer.slop:2762:66"));
                                 return infer_mutation_path_field(infer_mutation_path_root(env, prefix), field);
                             }
                         } else {
